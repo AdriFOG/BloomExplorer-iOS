@@ -13,7 +13,7 @@ jobs:
       - run: swiftc Sources/RCSP.swift Tests/main.swift -o /tmp/bloombuds-tests && /tmp/bloombuds-tests
       - run: brew install xcodegen
       - run: xcodegen generate
-      - run: xcodebuild -project BloomBuds.xcodeproj -scheme BloomBuds -configuration Release -sdk iphoneos -derivedData build CODE_SIGNING_ALLOWED=NO build
+      - run: xcodebuild -project BloomBuds.xcodeproj -scheme BloomBuds -configuration Release -sdk iphoneos -derivedDataPath build -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
       - run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/BloomBuds.app Payload/
