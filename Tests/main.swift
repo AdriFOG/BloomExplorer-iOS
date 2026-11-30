@@ -1,0 +1,11 @@
+import Foundation
+let request = RCSPFrame.targetInfo(sequence: 42)
+precondition(Array(request) == [0xFE,0xDC,0xBA,0xC4,0x02,0,5,42,255,255,255,255,0xEF])
+var decoder = RCSPDecoder()
+let response = Data([0xFE,0xDC,0xBA,0x04,0x02,0,2,0,42,0xEF])
+precondition(decoder.feed(response.prefix(4)).isEmpty)
+let frames = decoder.feed(response.dropFirst(4))
+precondition(frames.count == 1 && frames[0].payload == [0,42])
+precondition(decoder.feed(Data([0,1,2]) + response + response).count == 2)
+precondition(decoder.feed(Data([0xFE,0xDC,0xBA,0,0,0xFF,0xFF]) + response).count == 1)
+print("RCSP: 4 checks OK")
