@@ -31,6 +31,33 @@ checks = {
     "explorer thumbnail fixed container": "Color.clear" in explorer and "thumbnailContent" in explorer,
     "folder source labels": "enum ExplorerStorageSource" in models and "ExplorerUnavailableLocation" in models,
     "stale folder handling": "retryUnavailable" in store and "removeUnavailable" in store,
+    "folder grant preserved from picker": (
+        "var authorizedURL = url" in store
+        and store.index("authorizedURL.startAccessingSecurityScopedResource()") < store.index("isSameFolder($0.rootURL, authorizedURL)")
+        and "scopedURLs[id] = authorizedURL" in store
+        and "rootURL: authorizedURL" in store
+        and "let picked = url.standardizedFileURL" not in store
+    ),
+    "folder grants released on rejection or duplicate": (
+        "if startedScope && !retainedScope" in store
+        and "authorizedURL.stopAccessingSecurityScopedResource()" in store
+        and "candidate.stopAccessingSecurityScopedResource()" in store
+        and store.count("if startedScope { url.stopAccessingSecurityScopedResource() }") == 2
+    ),
+    "folder probe validates actual enumeration": (
+        "guard probe.ok else" in store
+        and store.count("guard probeDirectoryAccessDetailed(url).ok else") == 2
+        and "guard startedScope || probeDirectoryAccess" not in store
+        and "coordinator.coordinate(" in store
+        and "at: coordinatedURL" in store
+        and "Diagnóstico: permiso URL original" in store
+        and "ruta = " not in store
+    ),
+    "folder bookmark URL remains exact": (
+        "let url = resolved\n" in store
+        and ").standardizedFileURL\n\n                let startedScope" not in store
+        and "makeBookmark(for: authorizedURL)" in store
+    ),
     "duplicate folder identity": "fileResourceIdentifierKey" in store and "isSameFolder" in store,
     "global files scanner": "enum ExplorerGlobalScanner" in global_files and "nextObject()" in global_files,
     "global files filters": "case images" in global_files and "case videos" in global_files and "case text" in global_files,

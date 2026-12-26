@@ -35,88 +35,95 @@ final class SecurityScopedFolderStore: ObservableObject {
     func addAuthorizedFolder(_ url: URL) -> ExplorerStorageLocation? {
         lastError = nil
 
-        let picked = url.standardizedFileURL
+        // The picker returns a capability-bearing URL. Acquire its security
+        // scope before canonicalization, probing resource values or bookmarking.
+        // Keep the original URL for the lifetime of the acquired scope.
+        var authorizedURL = url
+        var startedScope = authorizedURL.startAccessingSecurityScopedResource()
+        let originalScope = startedScope
+        var retainedScope = false
+        defer {
+            if startedScope && !retainedScope {
+                authorizedURL.stopAccessingSecurityScopedResource()
+            }
+        }
 
-        // Misma carpeta aunque iOS la entregue con otra ruta (por ejemplo
-        // /var frente a /private/var): se compara también la identidad real.
+        // Use canonical paths only to compare identities, never as new grants.
         if let existing = locations.first(where: {
-            isSameFolder($0.rootURL, picked)
+            isSameFolder($0.rootURL, authorizedURL)
         }) {
             return existing
         }
-
-        // A picker may hand our own Documents directory back to us. It does
-        // not need a sandbox extension and should not be duplicated as an
-        // "external" location.
         if let local = localLocation,
-           isDescendant(canonical(picked), of: canonical(local.rootURL))
+           isDescendant(canonical(authorizedURL), of: canonical(local.rootURL))
         {
             return local
         }
 
-        // Picker URLs normally provide a security-scoped capability. Some iOS
-        // File Provider/bookmark paths can nevertheless report `false` from
-        // startAccessingSecurityScopedResource() even while coordinated access
-        // is valid, so verify actual directory access before rejecting it.
-        var normalized = picked
-        var startedScope = normalized.startAccessingSecurityScopedResource()
-        var probe = probeDirectoryAccessDetailed(normalized)
+        var probe = probeDirectoryAccessDetailed(authorizedURL)
+        let originalProbe = probe.detail
+        var bookmarkAttempt = "no requerido"
 
+        // Some File Providers expose a valid selection via a resolved bookmark
+        // even if the original URL did not open. Do not manufacture paths or
+        // consider a successful scope alone proof that enumeration works.
         if !startedScope && !probe.ok {
-            // Segunda vía: pasar la URL por un bookmark. En algunas
-            // ubicaciones locales la URL resuelta sí conserva el permiso que
-            // concedió el selector de iOS.
-            if let data = try? makeBookmark(for: picked) {
+            bookmarkAttempt = "no se pudo crear o resolver"
+            if let data = try? makeBookmark(for: authorizedURL) {
                 var stale = false
-
-                if let resolved = try? URL(
+                if let candidate = try? URL(
                     resolvingBookmarkData: data,
                     options: [.withoutUI],
                     relativeTo: nil,
                     bookmarkDataIsStale: &stale
-                ) {
-                    let candidate = resolved.standardizedFileURL
+                ), !stale {
                     let candidateScope = candidate.startAccessingSecurityScopedResource()
                     let candidateProbe = probeDirectoryAccessDetailed(candidate)
-                    _ = stale
-
-                    if candidateScope || candidateProbe.ok {
-                        normalized = candidate
+                    bookmarkAttempt = "permiso = "
+                        + (candidateScope ? "sí" : "no")
+                        + "; lectura = " + candidateProbe.detail
+                    if candidateProbe.ok {
+                        authorizedURL = candidate
                         startedScope = candidateScope
                         probe = candidateProbe
+                    } else if candidateScope {
+                        candidate.stopAccessingSecurityScopedResource()
                     }
                 }
             }
         }
 
-        guard startedScope || probe.ok else {
-            lastError = "iOS no concedió acceso utilizable a esa carpeta. "
-                + "Elige una carpeta de Archivos que hayas creado tú (en iCloud Drive "
-                + "o en \"En mi iPhone\"); iOS no permite carpetas del sistema ni de "
-                + "otras apps.\n\n"
-                + "Detalle técnico: permiso del selector = "
-                + (startedScope ? "sí" : "no")
-                + "; lectura = \(probe.detail); ruta = \(normalized.path)"
+        guard probe.ok else {
+            lastError = "No se pudo leer la carpeta elegida en Archivos. "
+                + "Comprueba el permiso de Archivos y carpetas en Ajustes "
+                + "y vuelve a seleccionarla. iOS solo permite las ubicaciones "
+                + "que autorices.\n\n"
+                + "Diagnóstico: permiso URL original = "
+                + (originalScope ? "sí" : "no")
+                + "; lectura original = " + originalProbe
+                + "; bookmark = " + bookmarkAttempt
+                + "; lectura final = " + probe.detail
             return nil
         }
 
         let id = UUID()
-        let name = normalized.lastPathComponent.isEmpty
+        let name = authorizedURL.lastPathComponent.isEmpty
             ? "Ubicación autorizada"
-            : normalized.lastPathComponent
+            : authorizedURL.lastPathComponent
 
         if startedScope {
-            scopedURLs[id] = normalized
+            scopedURLs[id] = authorizedURL
+            retainedScope = true
         }
 
         var persistent = false
 
         do {
-            let bookmark = try makeBookmark(for: normalized)
+            let bookmark = try makeBookmark(for: authorizedURL)
             var saved = loadSavedRecords()
 
             saved.removeAll(where: {
-                resolvedPath(for: $0) == normalized.path
+                resolvedPath(for: $0) == authorizedURL.path
             })
 
             // Volver a autorizar una carpeta cuya referencia había caducado
@@ -150,7 +157,7 @@ final class SecurityScopedFolderStore: ObservableObject {
         let location = ExplorerStorageLocation(
             id: id,
             name: name,
-            rootURL: normalized,
+            rootURL: authorizedURL,
             kind: .authorized,
             isPersistentReference: persistent
         )
@@ -195,10 +202,11 @@ final class SecurityScopedFolderStore: ObservableObject {
                 continue
             }
 
-            let url = resolved.standardizedFileURL
+            let url = resolved
             let startedScope = url.startAccessingSecurityScopedResource()
 
-            guard startedScope || probeDirectoryAccess(url) else {
+            guard probeDirectoryAccessDetailed(url).ok else {
+                if startedScope { url.stopAccessingSecurityScopedResource() }
                 stillUnavailable.append(
                     ExplorerUnavailableLocation(
                         id: record.id,
@@ -323,11 +331,12 @@ final class SecurityScopedFolderStore: ObservableObject {
                     options: [.withoutUI],
                     relativeTo: nil,
                     bookmarkDataIsStale: &stale
-                ).standardizedFileURL
+                )
 
                 let startedScope = url.startAccessingSecurityScopedResource()
 
-                guard startedScope || probeDirectoryAccess(url) else {
+                guard probeDirectoryAccessDetailed(url).ok else {
+                    if startedScope { url.stopAccessingSecurityScopedResource() }
                     // Keep the bookmark so the user can retry or remove it;
                     // it is listed as unavailable, not as a live location.
                     refreshedRecords.append(record)
@@ -405,35 +414,15 @@ final class SecurityScopedFolderStore: ObservableObject {
         }
     }
 
-    /// Primero intenta listar la carpeta directamente (lo más tolerante) y, si
-    /// falla, usa coordinación de archivos. Devuelve el motivo para diagnóstico.
+    /// Probe the capability that Explorer actually needs: enumeration. The
+    /// coordinator is the official File Provider access mechanism. A direct
+    /// read is retained as a compatibility fallback, never a permission bypass.
     private func probeDirectoryAccessDetailed(_ url: URL) -> (ok: Bool, detail: String) {
-        var details: [String] = []
-
-        do {
-            _ = try FileManager.default.contentsOfDirectory(
-                at: url,
-                includingPropertiesForKeys: nil,
-                options: []
-            )
-            return (true, "directa ok")
-        } catch {
-            let ns = error as NSError
-            details.append("directa: \(ns.domain) \(ns.code)")
-        }
-
-        if probeDirectoryAccess(url) {
-            return (true, "coordinada ok")
-        }
-
-        details.append("coordinada: falló")
-        return (false, details.joined(separator: ", "))
-    }
-
-    private func probeDirectoryAccess(_ url: URL) -> Bool {
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
+        var accessorError: NSError?
         var readable = false
+        var isDirectory = false
 
         coordinator.coordinate(
             readingItemAt: url,
@@ -444,10 +433,8 @@ final class SecurityScopedFolderStore: ObservableObject {
                 let values = try coordinatedURL.resourceValues(
                     forKeys: [.isDirectoryKey]
                 )
-                guard values.isDirectory == true else { return }
-
-                // Enumeration is the capability Explorer actually needs. An
-                // empty result is still a successful access probe.
+                isDirectory = values.isDirectory == true
+                guard isDirectory else { return }
                 _ = try FileManager.default.contentsOfDirectory(
                     at: coordinatedURL,
                     includingPropertiesForKeys: nil,
@@ -455,11 +442,36 @@ final class SecurityScopedFolderStore: ObservableObject {
                 )
                 readable = true
             } catch {
-                readable = false
+                accessorError = error as NSError
             }
         }
 
-        return coordinationError == nil && readable
+        if coordinationError == nil && readable {
+            return (true, "coordinada ok")
+        }
+
+        let coordinatedDetail: String
+        if let error = coordinationError ?? accessorError {
+            coordinatedDetail = "coordinada: " + error.domain + " " + String(error.code)
+        } else {
+            coordinatedDetail = isDirectory ? "coordinada: falló" : "coordinada: sin directorio accesible"
+        }
+
+        do {
+            let values = try url.resourceValues(forKeys: [.isDirectoryKey])
+            guard values.isDirectory == true else {
+                return (false, coordinatedDetail + "; directa: no es carpeta")
+            }
+            _ = try FileManager.default.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: nil,
+                options: []
+            )
+            return (true, coordinatedDetail + "; directa ok")
+        } catch {
+            let ns = error as NSError
+            return (false, coordinatedDetail + "; directa: " + ns.domain + " " + String(ns.code))
+        }
     }
 
     private func makeBookmark(for url: URL) throws -> Data {
