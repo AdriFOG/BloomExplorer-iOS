@@ -704,8 +704,8 @@ private struct BloomHomeMascot: View {
         .accessibilityHidden(true)
     }
     private func layer(_ name: String) -> some View {
-        Image(name).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-            .interpolation(.high)
+        Image(name).resizable().interpolation(.high).scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
