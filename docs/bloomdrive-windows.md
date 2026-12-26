@@ -54,3 +54,20 @@ entry = {name,directory,size,modified_ms,revision}; revision identifica versión
 - https://github.com/dokan-dev/dokany — driver, licencia MIT/LGPL según componente.
 - https://winfsp.dev/src/ — GPLv3 con excepción FLOSS, licencia comercial aparte.
 - https://learn.microsoft.com/en-us/iis/publish/using-webdav/using-the-webdav-redirector — límites y configuración de WebClient.
+
+## Descubrimiento automático (decisión de Adri, 26 dic)
+
+Buscamos la experiencia de un servidor FTP de red, **sin introducir IP ni puerto y sin montar un disco manualmente**. No es necesario reemplazar BLDR1 por FTP: FTP estándar transmite credenciales y datos sin cifrar, y una ubicación FTP de Windows no equivale a una unidad virtual con semántica de edición. FTPS/SFTP podrían ser integraciones opcionales futuras, no una razón para debilitar el transporte.
+
+### Flujo
+
+- PC Bridge iniciado en una red privada: publica un servicio Bonjour/DNS-SD `_bloomdrive._tcp.local.` mientras el usuario permite recibir conexiones. El anuncio solo contiene versión del protocolo, identificador opaco y puerto; jamás token, certificado secreto, rutas o etiquetas de carpetas.
+- En iPhone, al activar **Compartir con PC**, usar NWBrowser para descubrir el Bridge. No hace falta anunciar un servidor de archivos abierto en el teléfono: el iPhone inicia la conexión TLS y el PC aparece automáticamente al recibir el saludo autenticado. El Bridge puede mostrar «iPhone detectado» y montar una letra libre después de que se autorice la sesión. No escanear direcciones al azar ni abrir puertos en otros equipos.
+- Primera conexión: QR existente u otro emparejamiento de presencia física con autenticación equivalente; no confiar en coincidencia de nombre, IP o TXT mDNS. Después, opción explícita «Recordar esta PC / Montar automáticamente» (desactivada por defecto), con identidades de dispositivo persistentes guardadas en Keychain de iOS y almacenamiento protegido de Windows. Autenticar ambos pares y firmar un reto fresco vinculado a la sesión/certificado TLS; nunca reutilizar ni anunciar el QR de una sola sesión.
+- El PC conocido monta automáticamente después de un HELLO válido y de comprobar que las carpetas de ese momento siguen compartidas por el usuario. No ampliar permisos de escritura ni añadir el Vault. Mostrar estado, letra asignada y botón desconectar/revocar PC. Desmontar si se cierra la sesión, se bloquea iOS, cambia la red o la autorización.
+- Mantener QR/IP manual como recuperación cuando mDNS esté bloqueado o la red aísle clientes, sin desactivar el firewall, la privacidad de red de iOS ni el cifrado.
+- Implementación: agregar solo el tipo Bonjour usado a Info.plist y la explicación de acceso a red local. En Windows usar DNS-SD nativo o un wrapper validado; no introducir una dependencia de redistribución sin revisar licencia.
+
+Validar: dos PC con mismo nombre, anuncio falso, certificado cambiado, QR caducado, expulsión de PC recordada, cambio de IP, desconexión, letra ocupada, redes públicas/aisladas, permisos revocados y montaje posterior sin copiar el contenido completo. No está implementado aún.
+
+Fuentes: https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy ; https://developer.apple.com/documentation/network/nwbrowser ; https://learn.microsoft.com/windows/win32/api/windns/nf-windns-dnsservicebrowse ; https://www.rfc-editor.org/rfc/rfc2577.html .
