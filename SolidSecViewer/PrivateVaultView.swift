@@ -1059,8 +1059,10 @@ struct PrivateVaultView: View {
             began: { point in
                 let ids: Set<UUID> = selectedVaultIDs.contains(entry.id)
                     ? selectedVaultIDs : [entry.id]
+                guard vault.isUnlocked, !vaultDrag.isDragging, !ids.isEmpty else { return false }
                 vaultDrag.begin(ids: ids, originFolderID: currentFolderID, at: point)
                 NikaidoTheme.haptic(.medium)
+                return true
             },
             moved: { point in vaultDrag.move(to: point) },
             ended: { point, completed in
