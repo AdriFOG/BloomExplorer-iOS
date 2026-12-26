@@ -19,7 +19,7 @@ checks={
     "category view keeps tap navigation": "onOpenExplorer(.global(category.filter))" in home,
     "existing card press animations": "NikaidoPressCardStyle()" in home,
     "settings and all-folders retained": "onOpenExplorer(.settings)" in home and "HomeAllFoldersView" in home,
-    "version correct":proj.count("MARKETING_VERSION = 0.12.24;")==2 and proj.count("CURRENT_PROJECT_VERSION = 63;")==2
+    "version correct":proj.count("MARKETING_VERSION = 0.12.24;")==2 and proj.count("CURRENT_PROJECT_VERSION = 64;")==2
 }
 for name, passed in checks.items():print(("[OK] " if passed else "[FAIL] ")+name)
 assert all(checks.values()),"Home adaptive cards regression"

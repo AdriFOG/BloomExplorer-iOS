@@ -29,7 +29,7 @@ checks = {
     "home animations respect low power mode": "motionEnabled" in home and "isLowPowerModeEnabled" in home,
     "small lock halo only": "BloomVaultLock" in home and "frame(width: 40, height: 40)" in home,
     "no fake bubbles": "HomeVaultBubbles" not in home,
-    "version v0.12.9": pbx.count("MARKETING_VERSION = 0.12.24;") == 2 and pbx.count("CURRENT_PROJECT_VERSION = 63;") == 2,
+    "version v0.12.9": pbx.count("MARKETING_VERSION = 0.12.24;") == 2 and pbx.count("CURRENT_PROJECT_VERSION = 64;") == 2,
 }
 for name, ok in checks.items():
     print(("OK " if ok else "FAIL ") + name)
