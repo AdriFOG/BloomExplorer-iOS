@@ -47,11 +47,13 @@ final class ExplorerTrashManager: ObservableObject {
     var canUndo: Bool { !entries.isEmpty }
 
     private func root(for path: String) throws -> URL {
+        guard path.hasPrefix("/") else { throw ExplorerOperationError.outsideAuthorizedRoot }
+        let storedPath = URL(fileURLWithPath: path, isDirectory: true)
         #if DEBUG
-        if let testRoot, testRoot.standardizedFileURL.path == path { return testRoot }
+        if let testRoot, ExplorerFileEngine.sameLiteralPath(testRoot, storedPath) { return testRoot }
         #endif
         guard let root = locations?.locations.first(where: {
-            $0.rootURL.standardizedFileURL.path == path
+            ExplorerFileEngine.sameLiteralPath($0.rootURL, storedPath)
         })?.rootURL else {
             throw ExplorerOperationError.operationFailed(
                 "Vuelve a seleccionar la carpeta autorizada que contiene la papelera en Archivos."
@@ -82,21 +84,35 @@ final class ExplorerTrashManager: ObservableObject {
         try begin()
         defer { busy = false }
         let base = try self.root(for: root.standardizedFileURL.path)
-        let prefix = base.standardizedFileURL.pathComponents
         var committed = entries
         defer { entries = committed }
         for item in items {
             try meter.check()
-            let parts = item.url.standardizedFileURL.pathComponents
-            guard parts.starts(with: prefix), parts.count > prefix.count,
-                  parts[prefix.count].lowercased() != ".nikaidotrash",
-                  parts.last == item.name else { throw ExplorerOperationError.outsideAuthorizedRoot }
+            // Compare only the literal hierarchy, allowing the known /var
+            // alias. ResourceValues.name can be a display name, not the
+            // filesystem leaf. Never use the display name as a path.
+            let relative: [String]
+            do {
+                relative = try ExplorerFileEngine.literalRelativeComponents(item.url, root: base)
+                try ExplorerFileEngine.checkedPath(item.url, root: base)
+            } catch ExplorerOperationError.outsideAuthorizedRoot {
+                throw ExplorerOperationError.operationFailed(
+                    "No se pudo verificar que el archivo esté dentro de la carpeta autorizada (T01)."
+                )
+            }
+            guard let leaf = relative.last,
+                  leaf == item.url.lastPathComponent,
+                  relative.first?.lowercased() != ".nikaidotrash",
+                  relative.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                  !leaf.contains("/") else {
+                throw ExplorerOperationError.outsideAuthorizedRoot
+            }
             let id = UUID()
             let entry = Entry(
                 id: id, rootPath: base.standardizedFileURL.path,
-                originalRelativePath: parts.dropFirst(prefix.count).joined(separator: "/"),
-                trashRelativePath: ".NikaidoTrash/\(id.uuidString)/\(item.name)",
-                deletedAt: Date(), displayName: item.name
+                originalRelativePath: relative.joined(separator: "/"),
+                trashRelativePath: ".NikaidoTrash/\(id.uuidString)/\(leaf)",
+                deletedAt: Date(), displayName: leaf
             )
             // Write ahead so a crash or a full disk after a successful move
             // can never strand an unindexed file. Keep earlier successes.
@@ -156,8 +172,10 @@ final class ExplorerTrashManager: ObservableObject {
             // claim on the as-yet nonexistent destination file.
             if !fm.fileExists(atPath: parent.path) {
                 try ExplorerFileEngine.coordinatedWrite(at: root) { granted in
-                    guard granted.standardizedFileURL.path == root.standardizedFileURL.path else {
-                        throw ExplorerOperationError.outsideAuthorizedRoot
+                    guard ExplorerFileEngine.sameLiteralPath(granted, root) else {
+                        throw ExplorerOperationError.operationFailed(
+                            "El proveedor devolvió una raíz distinta para crear la papelera (T02)."
+                        )
                     }
                     try ExplorerFileEngine.checkedPath(parent, root: root)
                     try fm.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -171,9 +189,11 @@ final class ExplorerTrashManager: ObservableObject {
                 writingItemAt: parent, options: [], error: &failure
             ) { from, folder in
                 result = Result {
-                    guard from.standardizedFileURL.path == source.standardizedFileURL.path,
-                          folder.standardizedFileURL.path == parent.standardizedFileURL.path else {
-                        throw ExplorerOperationError.outsideAuthorizedRoot
+                    guard ExplorerFileEngine.sameLiteralPath(from, source),
+                          ExplorerFileEngine.sameLiteralPath(folder, parent) else {
+                        throw ExplorerOperationError.operationFailed(
+                            "El proveedor devolvió una ubicación distinta al mover el archivo (T03)."
+                        )
                     }
                     try ExplorerFileEngine.checkedPath(from, root: root)
                     let to = restoring
@@ -214,7 +234,7 @@ final class ExplorerTrashManager: ObservableObject {
                 try await Task.detached(priority: .utility) {
                     let (_, source) = try Self.paths(entry, base)
                     try ExplorerFileEngine.coordinatedWrite(at: source, options: .forDeleting) { url in
-                        guard url.standardizedFileURL.path == source.standardizedFileURL.path else {
+                        guard ExplorerFileEngine.sameLiteralPath(url, source) else {
                             throw ExplorerOperationError.outsideAuthorizedRoot
                         }
                         try ExplorerFileEngine.checkedPath(url, root: base)

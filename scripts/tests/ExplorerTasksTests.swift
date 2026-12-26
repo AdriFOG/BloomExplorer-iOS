@@ -104,6 +104,37 @@ final class ExplorerTasksTests: XCTestCase {
         XCTAssertThrowsError(try ExplorerFileEngine.checkedPath(index, root: root))
     }
 
+    func testLiteralSystemAliasOnly() throws {
+        let root = URL(fileURLWithPath: "/var/mobile/example/Downloads", isDirectory: true)
+        let alias = URL(fileURLWithPath: "/private/var/mobile/example/Downloads", isDirectory: true)
+        XCTAssertTrue(ExplorerFileEngine.sameLiteralPath(root, alias))
+        XCTAssertEqual(try ExplorerFileEngine.literalRelativeComponents(
+            alias.appendingPathComponent("sample.ipa"), root: root), ["sample.ipa"])
+        XCTAssertThrowsError(try ExplorerFileEngine.literalRelativeComponents(
+            URL(fileURLWithPath: "/var/mobile/example/DownloadsOther/sample.ipa"), root: root))
+        XCTAssertFalse(ExplorerFileEngine.sameLiteralPath(root,
+            URL(fileURLWithPath: "/private/var/mobile/example/Other")))
+        XCTAssertThrowsError(try ExplorerFileEngine.literalRelativeComponents(alias, root: root))
+    }
+
+    @MainActor
+    func testTrashUsesPhysicalFileNameNotDisplayName() async throws {
+        let root = try folder()
+        let index = try folder().appendingPathComponent("index.json")
+        let trash = ExplorerTrashManager(testRoot: root, index: index)
+        let original = root.appendingPathComponent("example.bin")
+        let bytes = Data([7, 9])
+        try bytes.write(to: original)
+        let displayItem = ExplorerFileItem(url: original, name: "Nombre visible",
+            isDirectory: false, isHidden: false, size: nil, modifiedAt: nil, typeIdentifier: nil)
+        try await trash.moveToTrash([displayItem], root: root, meter: ExplorerMeter())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertEqual(trash.entries.first?.originalRelativePath, "example.bin")
+        try await trash.undoLast(meter: ExplorerMeter())
+        XCTAssertEqual(try Data(contentsOf: original), bytes)
+        XCTAssertTrue(trash.entries.isEmpty)
+    }
+
     func testPercentBeforePublication() {
         let meter = ExplorerMeter()
         meter.plan(1, items: 1)

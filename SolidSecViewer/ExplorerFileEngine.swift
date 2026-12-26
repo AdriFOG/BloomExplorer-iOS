@@ -381,17 +381,42 @@ enum ExplorerFileEngine {
         }
     }
 
+    /// iOS may supply paths with either spelling of its system /var alias.
+    /// Normalize only that known spelling for comparisons, not arbitrary
+    /// symlinks, File Provider moves, or a different granted directory.
+    static func literalPathComponents(_ url: URL) -> [String] {
+        var parts = url.standardizedFileURL.pathComponents
+        if parts.count >= 3 && parts[0] == "/" &&
+            parts[1] == "private" && parts[2] == "var" {
+            parts.remove(at: 1)
+        }
+        return parts
+    }
+
+    static func sameLiteralPath(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.isFileURL && rhs.isFileURL &&
+        literalPathComponents(lhs) == literalPathComponents(rhs)
+    }
+
+    static func literalRelativeComponents(
+        _ url: URL, root: URL, allowRoot: Bool = false
+    ) throws -> [String] {
+        let prefix = literalPathComponents(root)
+        let components = literalPathComponents(url)
+        guard root.isFileURL, url.isFileURL, prefix.count > 1,
+              components.starts(with: prefix),
+              allowRoot || components.count > prefix.count else {
+            throw ExplorerOperationError.outsideAuthorizedRoot
+        }
+        return Array(components.dropFirst(prefix.count))
+    }
+
     /// Restrict file operations to literal children of the active grant.
     /// Resolving only the final URL misses dangling links and in-root aliases.
     static func checkedPath(_ url: URL, root: URL, allowRoot: Bool = false) throws {
         let base = root.standardizedFileURL
         let path = url.standardizedFileURL
-        let prefix = base.pathComponents
-        guard base.isFileURL, path.isFileURL, prefix.count > 1,
-              path.pathComponents.starts(with: prefix),
-              allowRoot || path.pathComponents.count > prefix.count else {
-            throw ExplorerOperationError.outsideAuthorizedRoot
-        }
+        let relative = try literalRelativeComponents(path, root: base, allowRoot: allowRoot)
         var cursor = base
         let fm = FileManager.default
         func rejectLink() throws {
@@ -405,7 +430,7 @@ enum ExplorerFileEngine {
             }
         }
         try rejectLink()
-        for part in path.pathComponents.dropFirst(prefix.count) {
+        for part in relative {
             cursor.appendPathComponent(part)
             try rejectLink()
         }

@@ -150,6 +150,17 @@ def contracts():
     assert t.index("try await persist(next") < t.index("try await Self.relocate")
     assert "try await persist(committed" in t and "uniqueDestination" in t
     assert "Retirar acceso" in v and "trash.moveToTrash" in v
+    e = swift("FileEngine")
+    assert 'parts[1] == "private" && parts[2] == "var"' in e
+    assert "components.starts(with: prefix)" in e and "try rejectLink()" in e
+    assert "try ensureInsideRoot(path, root: base)" in e
+    assert "literalRelativeComponents(item.url, root: base)" in t
+    assert "try ExplorerFileEngine.checkedPath(item.url, root: base)" in t
+    assert "parts.last == item.name" not in t
+    assert "leaf == item.url.lastPathComponent" in t
+    assert "ExplorerFileEngine.sameLiteralPath(from, source)" in t
+    assert "ExplorerFileEngine.sameLiteralPath(folder, parent)" in t
+    print("Scoped trash alias and physical-name contracts OK")
     print("Swift integration contracts OK")
 
 if __name__ == "__main__":
