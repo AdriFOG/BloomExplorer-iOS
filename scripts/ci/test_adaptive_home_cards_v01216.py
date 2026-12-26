@@ -9,22 +9,16 @@ quick=home.split("private var quickAccessSection: some View {",1)[1].split("// M
 storage=home.split("private var storageSection: some View {",1)[1].split("// MARK: Vault",1)[0]
 categories=home.split("private var categoriesSection: some View {",1)[1].split("// MARK: - Tarjeta de almacenamiento",1)[0]
 checks={
-    "system-driven colors retained":"@Environment(\\.colorScheme)" in surface and "scheme == .dark" in surface,
-    "dynamic base not hardcoded dark":"Color(uiColor: .secondarySystemBackground)" in surface,
-    "lighter light scheme and deeper dark scheme":"dark ? 0.18 : 0.12" in surface,
-    "subtle tinted borders":"strokeBorder" in surface,
-    "reduced transparency respected":"@Environment(\\.accessibilityReduceTransparency)" in surface,
-    "existing wallpaper preserved":"private var background: some View" in home and "ambientOrb(" in home,
-    "both storage cards colored":storage.count("HomeStorageCard(")>=2 and "HomeTintedCardSurface(" in home.split("private struct HomeStorageCard: View",1)[1].split("// MARK: - Superficies",1)[0],
-    "Files uses selected accent":"tint: nikaidoAccent" in storage and "shadowTone = tint.nikaidoDarkened(0.74)" in surface,
-    "Vault design preserved":"HomeTintedCardSurface(" in home and "HomeVaultGlow" not in home and "NikaidoVaultMark(" in home,
-    "favorites themed":"symbol: \"star.fill\"" in quick and "tint: nikaidoAccent" in quick,
-    "recent folders themed":"symbol: \"clock.arrow.circlepath\"" in quick and "tint: .cyan" in quick,
-    "quick row retains contrast":"foregroundStyle(.primary)" in home.split("private struct HomeQuickAccessRow: View",1)[1].split("// MARK: - Luz",1)[0],
-    "category colors per type":"func categoryTint" in home and "tint: categoryTint(category.filter)" in categories,
-    "category view keeps tap navigation":"onOpenExplorer(.global(category.filter))" in categories,
-    "existing card press animations":"NikaidoPressCardStyle()" in home,
-    "theme setting unchanged":"@Environment(\\.nikaidoAccent)" in home and "onOpenExplorer(.settings)" in home,
+    "neutral seven percent surface": "Color.white.opacity(0.07)" in surface and "stroke" not in surface,
+    "reduced transparency respected": "accessibilityReduceTransparency" in surface,
+    "requested accent": "116.0 / 255" in home and "249.0 / 255" in home,
+    "static ambient wallpaper": "Color.black" in home and "RadialGradient" in home and "TimelineView(.animation" not in home,
+    "both storage routes": "tourSource = .iCloud" in home and "tourSource = .iPhone" in home,
+    "Vault still opens": "onOpenVault()" in home and "BloomVaultSurface(enabled: motionEnabled)" in home,
+    "quick access retained": "savedFavorites.resolve" in home and "recentFolders.prefix(4)" in home and "onOpenExplorer(.smb)" in home,
+    "category view keeps tap navigation": "onOpenExplorer(.global(category.filter))" in home,
+    "existing card press animations": "NikaidoPressCardStyle()" in home,
+    "settings and all-folders retained": "onOpenExplorer(.settings)" in home and "HomeAllFoldersView" in home,
     "version correct":proj.count("MARKETING_VERSION = 0.12.23;")==2 and proj.count("CURRENT_PROJECT_VERSION = 61;")==2
 }
 for name, passed in checks.items():print(("[OK] " if passed else "[FAIL] ")+name)

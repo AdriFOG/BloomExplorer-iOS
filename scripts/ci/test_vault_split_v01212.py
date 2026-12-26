@@ -8,8 +8,8 @@ home = (root / "SolidSecViewer/HomeView.swift").read_text()
 mark = (root / "SolidSecViewer/TakopiOctopusMark.swift").read_text()
 pbx = (root / "SolidSecViewer.xcodeproj/project.pbxproj").read_text()
 checks = {
-    "octopus no longer app artwork": "TakopiOctopusMark()" in home and 'Image("TakopiLogo")' not in home,
-    "existing animated hop retained": "await playLogoHop()" in home and "showSettingsHint = true" in home,
+    "mascot layered, not app icon": "BloomHomeMascot(enabled: motionEnabled)" in home and 'Image("TakopiLogo")' not in home,
+    "animated mascot with hint": "BloomMascotHelmet" in home and "showSettingsHint = true" in home,
     "plain octopus vector": "struct TakopiOctopusMark: View" in mark and "TakopiLogo" not in mark,
     "two file panes still available": "paneView(rightPane, index: 1)" in explorer,
     "vault pane with resizable split": "ExplorerResizableSplit(fraction: $splitFraction)" in explorer and "ExplorerVaultSplitPane(" in explorer,

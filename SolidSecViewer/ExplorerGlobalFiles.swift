@@ -41,6 +41,7 @@ enum ExplorerGlobalFilter: String, CaseIterable, Identifiable {
     case text
     case packages
     case documents
+    case other
 
     var id: String { rawValue }
 
@@ -53,6 +54,7 @@ enum ExplorerGlobalFilter: String, CaseIterable, Identifiable {
         case .text: return "Texto"
         case .packages: return "IPA y dylibs"
         case .documents: return "Documentos"
+        case .other: return "Otros"
         }
     }
 
@@ -65,6 +67,12 @@ enum ExplorerGlobalFilter: String, CaseIterable, Identifiable {
         case .images: return ExplorerFileKinds.images.contains(pathExtension)
         case .videos: return ExplorerFileKinds.videos.contains(pathExtension)
         case .text: return ExplorerFileKinds.text.contains(pathExtension)
+        case .other:
+            return !ExplorerFileKinds.music.contains(pathExtension) &&
+                !ExplorerFileKinds.images.contains(pathExtension) &&
+                !ExplorerFileKinds.videos.contains(pathExtension) &&
+                !ExplorerFileKinds.documents.contains(pathExtension) &&
+                !ExplorerFileKinds.packages.contains(pathExtension)
         }
     }
 }

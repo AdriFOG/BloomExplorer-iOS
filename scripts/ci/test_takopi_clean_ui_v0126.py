@@ -14,9 +14,9 @@ dock = explorer.split("private var explorerBottomDock: some View {", 1)[1].split
 
 checks = {
     "no Liquid Glass or dock on Home": "homeBottomDock" not in home and ".safeAreaInset(edge: .bottom" not in home,
-    "Takopi logo and animations retained": "TakopiOctopusMark()" in home and "await playLogoHop()" in home,
-    "ambient background retained": home.count("ambientOrb(") >= 7 and "accessibilityReduceMotion" in home,
-    "storage without decorative circles": "private struct HomeStorageCard" in home and "colors.first ?? .blue" in home,
+    "Bloom mascot and animation retained": "BloomHomeMascot(enabled: motionEnabled)" in home and "BloomMascotHelmet" in home,
+    "static ambient background": "RadialGradient" in home and "accessibilityReduceMotion" in home,
+    "storage without decorative circles": "private struct HomeStorageCard" in home and "HomeAnimatedIcon" in home,
     "vault glow contained": "HomeVaultMelt" not in home and "HomeVaultGlow" not in home,
     "Explorer optional search header": "explorerTopBar" not in explorer and "paneHeader" in explorer,
     "top header has only requested selection control": 'Button(pane.selectionMode ? "Listo" : "Seleccionar")' in pane and "Button {" not in pane and 'Text(pane.relativePath)' not in pane,
