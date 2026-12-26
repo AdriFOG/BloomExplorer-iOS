@@ -369,16 +369,36 @@ enum ExplorerFileEngine {
         let normalizedURL = url.standardizedFileURL
             .resolvingSymlinksInPath()
 
-        let prefix = normalizedRoot.path.hasSuffix("/")
-            ? normalizedRoot.path
-            : normalizedRoot.path + "/"
-
-        guard
-            normalizedURL.path == normalizedRoot.path ||
-            normalizedURL.path.hasPrefix(prefix)
-        else {
-            throw ExplorerOperationError.outsideAuthorizedRoot
+        // Foundation may resolve the existing root to /private/var while
+        // keeping /var for a destination that has not been created yet.
+        // Compare resolved paths by components and normalize only that system alias.
+        if (try? literalRelativeComponents(normalizedURL, root: normalizedRoot, allowRoot: true)) != nil {
+            return
         }
+
+        // A new trash destination can have several nonexistent components.
+        // Resolve its nearest existing ancestor, then append the missing names
+        // literally. Do not treat permission errors as missing files.
+        var ancestor = url.standardizedFileURL
+        var missing: [String] = []
+        let fm = FileManager.default
+        while true {
+            do {
+                _ = try fm.attributesOfItem(atPath: ancestor.path)
+                break
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                let parent = ancestor.deletingLastPathComponent()
+                guard parent.path != ancestor.path, !ancestor.lastPathComponent.isEmpty else {
+                    throw ExplorerOperationError.outsideAuthorizedRoot
+                }
+                missing.append(ancestor.lastPathComponent)
+                ancestor = parent
+            }
+        }
+        let resolved = missing.reversed().reduce(ancestor.resolvingSymlinksInPath()) { parent, name in
+            parent.appendingPathComponent(name)
+        }
+        _ = try literalRelativeComponents(resolved, root: normalizedRoot, allowRoot: true)
     }
 
     /// iOS may supply paths with either spelling of its system /var alias.

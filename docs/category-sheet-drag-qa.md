@@ -17,3 +17,5 @@ No se requiere una carpeta personal: crear dos carpetas de prueba con archivos p
 - Intentar soltar una carpeta en sí misma, una descendiente, fuera de ambos paneles o cancelar el diálogo; no se debe encolar operación.
 - Interrumpir arrastre con cambio de app/gesto cancelado: la sombra y el resaltado desaparecen, sin mover archivos.
 - La bóveda sigue usando el diálogo y ruta cifrada existente, nunca la copia ordinaria. No probar con documentos privados reales.
+
+Build 63 device regression: Home category sheet appeared as opaque grey. Follow-up removes the NavigationStack layer for Home categories only, retains native modal close/reveal, and uses the shared Home backdrop with a translucent base over ultra-thin material. Header, filters and search retain contrast; Reduce Transparency stays opaque. Confirm visible green/blue glow on a real device in dark and light mode, and confirm preview and reveal behavior.

@@ -263,20 +263,9 @@ struct HomeView: View {
         }
     }
 
-    // MARK: Fondo estático: sin orbes ni desenfoques animados
+    // MARK: Fondo compartido con las categorías
     private var background: some View {
-        ZStack {
-            colorScheme == .light ? Color(red: 0.945, green: 0.96, blue: 0.955) : Color.black
-            if !reduceTransparency {
-                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.79, green: 0.94, blue: 0.80) : Color(red: 15.0/255, green: 42.0/255, blue: 23.0/255), .clear],
-                    center: UnitPoint(x: 0, y: 0.30), startRadius: 0, endRadius: 270)
-                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.83, green: 0.88, blue: 0.99) : Color(red: 14.0/255, green: 18.0/255, blue: 48.0/255), .clear],
-                    center: UnitPoint(x: 1, y: 0.75), startRadius: 0, endRadius: 290)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        BloomHomeBackdrop()
     }
 
     // MARK: Encabezado
@@ -1329,5 +1318,28 @@ private extension View {
         delay: Double
     ) -> some View {
         modifier(NikaidoHomeEntrance(visible: visible, enabled: enabled, delay: delay))
+    }
+}
+
+/// The same static green/blue backdrop used by Home and its category glass.
+struct BloomHomeBackdrop: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var baseOpacity: Double = 1
+
+    var body: some View {
+        ZStack {
+            (colorScheme == .light ? Color(red: 0.945, green: 0.96, blue: 0.955) : Color.black)
+                .opacity(reduceTransparency ? 1 : baseOpacity)
+            if !reduceTransparency {
+                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.79, green: 0.94, blue: 0.80) : Color(red: 15.0/255, green: 42.0/255, blue: 23.0/255), .clear],
+                    center: UnitPoint(x: 0, y: 0.30), startRadius: 0, endRadius: 270)
+                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.83, green: 0.88, blue: 0.99) : Color(red: 14.0/255, green: 18.0/255, blue: 48.0/255), .clear],
+                    center: UnitPoint(x: 1, y: 0.75), startRadius: 0, endRadius: 290)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

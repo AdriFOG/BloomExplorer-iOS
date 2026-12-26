@@ -105,7 +105,7 @@ final class ExplorerTrashManager: ObservableObject {
                   relative.first?.lowercased() != ".nikaidotrash",
                   relative.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
                   !leaf.contains("/") else {
-                throw ExplorerOperationError.outsideAuthorizedRoot
+                throw ExplorerOperationError.operationFailed("La ruta relativa del archivo no es válida (T04).")
             }
             let id = UUID()
             let entry = Entry(
@@ -153,16 +153,28 @@ final class ExplorerTrashManager: ObservableObject {
               entry.trashRelativePath == ".NikaidoTrash/\(entry.id.uuidString)/\(entry.displayName)" else {
             throw ExplorerOperationError.outsideAuthorizedRoot
         }
-        let original = root.appendingPathComponent(entry.originalRelativePath)
-        let trash = root.appendingPathComponent(entry.trashRelativePath)
-        try ExplorerFileEngine.checkedPath(trash, root: root)
+        // Append each verified component separately, including the physical
+        // leaf, so percent escapes/spaces and directory URLs remain unambiguous.
+        let original = parts.reduce(root) { $0.appendingPathComponent($1) }
+        let trash = root.appendingPathComponent(".NikaidoTrash", isDirectory: true)
+            .appendingPathComponent(entry.id.uuidString, isDirectory: true)
+            .appendingPathComponent(entry.displayName)
+        do {
+            try ExplorerFileEngine.checkedPath(trash, root: root)
+        } catch ExplorerOperationError.outsideAuthorizedRoot {
+            throw ExplorerOperationError.operationFailed("No se pudo validar la ruta de destino de la papelera (T05).")
+        }
         return (original, trash)
     }
 
     private nonisolated static func relocate(_ entry: Entry, root: URL, restoring: Bool) async throws -> URL {
         try await Task.detached(priority: .userInitiated) {
             let (original, trash) = try Self.paths(entry, root)
-            try ExplorerFileEngine.checkedPath(original, root: root)
+            do {
+                try ExplorerFileEngine.checkedPath(original, root: root)
+            } catch ExplorerOperationError.outsideAuthorizedRoot {
+                throw ExplorerOperationError.operationFailed("No se pudo validar la ruta original del archivo (T06).")
+            }
             let source = restoring ? trash : original
             let target = restoring ? original : trash
             let parent = target.deletingLastPathComponent()
@@ -177,7 +189,11 @@ final class ExplorerTrashManager: ObservableObject {
                             "El proveedor devolvió una raíz distinta para crear la papelera (T02)."
                         )
                     }
-                    try ExplorerFileEngine.checkedPath(parent, root: root)
+                    do {
+                        try ExplorerFileEngine.checkedPath(parent, root: root)
+                    } catch ExplorerOperationError.outsideAuthorizedRoot {
+                        throw ExplorerOperationError.operationFailed("No se pudo validar la carpeta nueva de papelera (T07).")
+                    }
                     try fm.createDirectory(at: parent, withIntermediateDirectories: true)
                 }
             }
@@ -195,11 +211,19 @@ final class ExplorerTrashManager: ObservableObject {
                             "El proveedor devolvió una ubicación distinta al mover el archivo (T03)."
                         )
                     }
-                    try ExplorerFileEngine.checkedPath(from, root: root)
+                    do {
+                        try ExplorerFileEngine.checkedPath(from, root: root)
+                    } catch ExplorerOperationError.outsideAuthorizedRoot {
+                        throw ExplorerOperationError.operationFailed("El origen del movimiento no pasó la validación (T08).")
+                    }
                     let to = restoring
                         ? ExplorerFileEngine.uniqueDestination(for: target, in: folder)
                         : folder.appendingPathComponent(target.lastPathComponent)
-                    try ExplorerFileEngine.checkedPath(to, root: root)
+                    do {
+                        try ExplorerFileEngine.checkedPath(to, root: root)
+                    } catch ExplorerOperationError.outsideAuthorizedRoot {
+                        throw ExplorerOperationError.operationFailed("El destino del movimiento no pasó la validación (T09).")
+                    }
                     try fm.moveItem(at: from, to: to)
                     coordinator.item(at: from, didMoveTo: to)
                     return to

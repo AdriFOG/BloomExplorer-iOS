@@ -124,7 +124,8 @@ struct ContentView: View {
             ExplorerGlobalFilesView(
                 index: homeGlobalIndex,
                 locations: locations.locations,
-                initialFilter: filter
+                initialFilter: filter,
+                fromHome: true
             ) { result in
                 pendingGlobalReveal = result
                 homeGlobalFilter = nil

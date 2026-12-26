@@ -136,6 +136,24 @@ def provider_model(tmp):
         assert (folder / "a").read_text() == "new" and (folder / "a (1)").read_text() == "original"
     print("Local and simulated provider partial failure and restore collision models OK")
 
+def resolved_component_model():
+    # Model the Darwin Foundation discrepancy: the existing root has
+    # /private/var, while the new trash path still has /var.
+    def components(path):
+        parts = path.split("/")
+        if parts[:3] == ["", "private", "var"]:
+            del parts[1]
+        return parts
+    def contains(root, path):
+        r, p = components(root), components(path)
+        return p[:len(r)] == r
+    root = "/private/var/mobile/Containers/data/Downloads"
+    target = "/var/mobile/Containers/data/Downloads/.NikaidoTrash/uuid/file % name.ipa"
+    assert contains(root, target)
+    assert not contains(root, "/var/mobile/Containers/data/Downloads-other/file.ipa")
+    assert not contains(root, "/private/var/mobile/Containers/other/file.ipa")
+    print("Canonical alias, missing destination and sibling rejection model OK")
+
 def contracts():
     q, a, t, v, p = map(swift, ["OperationQueue", "ArchiveManager", "TrashManager", "View", "PackageBrowser"])
     assert "by: 0.2" in q and "min(99" in q and "finished > 40" in q
@@ -154,6 +172,10 @@ def contracts():
     assert 'parts[1] == "private" && parts[2] == "var"' in e
     assert "components.starts(with: prefix)" in e and "try rejectLink()" in e
     assert "try ensureInsideRoot(path, root: base)" in e
+    assert "literalRelativeComponents(normalizedURL, root: normalizedRoot, allowRoot: true)" in e
+    assert "missing.reversed().reduce(ancestor.resolvingSymlinksInPath())" in e
+    assert "parts.reduce(root)" in t
+    assert all(f"(T{stage:02})" in t for stage in range(1, 10))
     assert "literalRelativeComponents(item.url, root: base)" in t
     assert "try ExplorerFileEngine.checkedPath(item.url, root: base)" in t
     assert "parts.last == item.name" not in t
@@ -165,6 +187,7 @@ def contracts():
 
 if __name__ == "__main__":
     contracts()
+    resolved_component_model()
     with TemporaryDirectory() as name:
         fixtures(Path(name))
         provider_model(Path(name))

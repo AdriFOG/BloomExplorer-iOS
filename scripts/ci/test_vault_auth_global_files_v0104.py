@@ -63,7 +63,7 @@ checks = {
     "global files filters": "case images" in global_files and "case videos" in global_files and "case text" in global_files,
     "global files wired": "ExplorerGlobalFilesView" in explorer and "showGlobalFiles" in explorer,
     "categories presented directly over Home": "if case .global(let filter) = kind" in content_view and ".sheet(item: $homeGlobalFilter, onDismiss: revealHomeGlobalResult)" in content_view and "kind: .folder(result.locationID, result.folderURL)" in content_view,
-    "translucent category sheet": ".presentationBackground(.thinMaterial)" in global_files and ".scrollContentBackground(.hidden)" in global_files and ".listRowBackground(Color.clear)" in global_files,
+    "translucent category sheet": "fromHome: true" in content_view and "if fromHome {" in global_files and "homePanel" in global_files and ".ultraThinMaterial" in global_files and "BloomHomeBackdrop(baseOpacity: 0.10)" in global_files and "struct BloomHomeBackdrop" in home and ".scrollContentBackground(.hidden)" in global_files and ".listRowBackground(Color.clear)" in global_files,
     "cancel stale category scans": "scanGeneration == generation" in global_files and "worker.cancel()" in global_files,
     "global files registered": "ExplorerGlobalFiles.swift" in pbx and "NikaidoExtras.swift" in pbx,
     "vault is not indexed": "PrivateVault" not in global_files,

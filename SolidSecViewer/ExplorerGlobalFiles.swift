@@ -345,6 +345,7 @@ private struct ExplorerGlobalPreviewTarget: Identifiable {
 struct ExplorerGlobalFilesView: View {
     @ObservedObject var index: ExplorerGlobalIndex
     let locations: [ExplorerStorageLocation]
+    let fromHome: Bool
     let onReveal: (ExplorerGlobalFileResult) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -361,10 +362,12 @@ struct ExplorerGlobalFilesView: View {
         index: ExplorerGlobalIndex,
         locations: [ExplorerStorageLocation],
         initialFilter: ExplorerGlobalFilter = .all,
+        fromHome: Bool = false,
         onReveal: @escaping (ExplorerGlobalFileResult) -> Void
     ) {
         _index = ObservedObject(wrappedValue: index)
         self.locations = locations
+        self.fromHome = fromHome
         self.onReveal = onReveal
         _filter = State(initialValue: initialFilter)
     }
@@ -382,73 +385,144 @@ struct ExplorerGlobalFilesView: View {
             }
     }
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(ExplorerGlobalFilter.allCases) { option in
-                            Button {
-                                filter = option
-                            } label: {
-                                Text(option.title)
-                                    .font(.system(size: 15, weight: filter == option ? .bold : .semibold))
-                                    .foregroundStyle(filter == option ? Color.white : Color.primary)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 36)
-                                    .background(
-                                        Capsule().fill(
-                                            filter == option
-                                            ? nikaidoAccent
-                                            : Color.primary.opacity(0.10)
-                                        )
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                }
-                .background {
-                    if reduceTransparency {
-                        Color(uiColor: .systemBackground)
-                    } else {
-                        Rectangle().fill(.thinMaterial)
-                    }
-                }
+    private var categoryTitle: String {
+        filter == .all ? "Todos los archivos" : filter.title
+    }
 
-                content
-            }
-            .navigationTitle(filter == .all ? "Todos los archivos" : filter.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .searchable(text: $search, prompt: "Buscar por nombre")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .primaryAction) {
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ExplorerGlobalFilter.allCases) { option in
                     Button {
-                        index.scan(locations: locations, force: true)
+                        filter = option
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Text(option.title)
+                            .font(.system(size: 15, weight: filter == option ? .bold : .semibold))
+                            .foregroundStyle(filter == option ? Color.white : Color.primary)
+                            .padding(.horizontal, 16)
+                            .frame(height: 36)
+                            .background(
+                                Capsule().fill(
+                                    filter == option
+                                    ? nikaidoAccent
+                                    : Color.primary.opacity(0.10)
+                                )
+                            )
                     }
-                    .disabled(index.isScanning)
-                    .accessibilityLabel("Volver a buscar")
+                    .buttonStyle(.plain)
                 }
             }
-            .task {
-                index.scan(locations: locations, force: false)
-            }
-            .onDisappear {
-                index.cancel()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background {
+            if reduceTransparency {
+                Color(uiColor: .systemBackground)
+            } else {
+                Color.clear
             }
         }
-        .modifier(ExplorerCategoryPresentation(reduceTransparency: reduceTransparency))
+
+    }
+
+    private var homePanel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button("Cerrar") { dismiss() }
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(nikaidoAccent)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Color.primary.opacity(0.10), in: Capsule())
+                Spacer(minLength: 2)
+                Text(categoryTitle)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 2)
+                Button {
+                    index.scan(locations: locations, force: true)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(nikaidoAccent)
+                        .frame(width: 44, height: 44)
+                        .background(Color.primary.opacity(0.10), in: Circle())
+                }
+                .disabled(index.isScanning)
+                .accessibilityLabel("Volver a buscar")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            filterStrip
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Buscar por nombre", text: $search)
+                    .textFieldStyle(.plain)
+                    .submitLabel(.search)
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("Borrar búsqueda")
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Color.primary.opacity(0.10), in: Capsule())
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    var body: some View {
+        Group {
+            if fromHome {
+                // Avoid the extra opaque navigation-controller background.
+                homePanel
+            } else {
+                NavigationStack {
+                    VStack(spacing: 0) {
+                        filterStrip
+                        content
+                    }
+                    .navigationTitle(categoryTitle)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(.hidden, for: .navigationBar)
+                    .searchable(text: $search, prompt: "Buscar por nombre")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cerrar") { dismiss() }
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                index.scan(locations: locations, force: true)
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .disabled(index.isScanning)
+                            .accessibilityLabel("Volver a buscar")
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            index.scan(locations: locations, force: false)
+        }
+        .onDisappear {
+            index.cancel()
+        }
+        .modifier(ExplorerCategoryPresentation(reduceTransparency: reduceTransparency, fromHome: fromHome))
         .sheet(item: $previewTarget) { target in
             ExplorerPreviewSheet(url: target.url)
         }
@@ -640,15 +714,27 @@ struct ExplorerGlobalFilesView: View {
 /// Native modal glass over the real presenting view; opaque accessibility fallback.
 private struct ExplorerCategoryPresentation: ViewModifier {
     let reduceTransparency: Bool
+    let fromHome: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             if reduceTransparency {
                 content.presentationBackground(Color(uiColor: .systemBackground))
+            } else if fromHome {
+                // Keep the live presenter visible through ultra-thin glass,
+                // with the actual Home gradient (not a solid grey fill).
+                content.presentationBackground {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                        BloomHomeBackdrop(baseOpacity: 0.10)
+                    }
+                }
             } else {
                 content.presentationBackground(.thinMaterial)
             }
+        } else if fromHome && !reduceTransparency {
+            content.background(BloomHomeBackdrop())
         } else {
             content.background(Color(uiColor: .systemBackground))
         }
