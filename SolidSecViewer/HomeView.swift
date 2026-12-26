@@ -177,9 +177,19 @@ private struct HomeCategory: Identifiable {
 }
 
 private let bloomHomeAccent = Color(red: 116.0 / 255, green: 249.0 / 255, blue: 76.0 / 255)
-private let bloomHomeSecondary = Color(red: 0.63, green: 0.63, blue: 0.66)
+// Keep the original dark appearance and use the effective app theme for light mode.
+private enum BloomHomePalette {
+    static func accent(_ scheme: ColorScheme) -> Color {
+        scheme == .light ? Color(red: 0.16, green: 0.43, blue: 0.11) : bloomHomeAccent
+    }
+
+    static func secondary(_ scheme: ColorScheme) -> Color {
+        scheme == .light ? Color(red: 0.32, green: 0.35, blue: 0.38) : Color(red: 0.63, green: 0.63, blue: 0.66)
+    }
+}
 
 struct HomeView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var locations: SecurityScopedFolderStore
     let onOpenExplorer: (ExplorerLaunchRequest.Kind) -> Void
     let onOpenVault: () -> Void
@@ -214,7 +224,7 @@ struct HomeView: View {
                     quickAccessSection.nikaidoHomeEntrance(showHomeContent, enabled: motionEnabled, delay: 0.13)
                     categoriesSection.nikaidoHomeEntrance(showHomeContent, enabled: motionEnabled, delay: 0.18)
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.primary)
                 .padding(.horizontal, 20)
                 .padding(.top, 22)
                 .padding(.bottom, 24)
@@ -255,11 +265,11 @@ struct HomeView: View {
     // MARK: Fondo estático: sin orbes ni desenfoques animados
     private var background: some View {
         ZStack {
-            Color.black
+            colorScheme == .light ? Color(red: 0.945, green: 0.96, blue: 0.955) : Color.black
             if !reduceTransparency {
-                RadialGradient(colors: [Color(red: 15.0/255, green: 42.0/255, blue: 23.0/255), .clear],
+                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.79, green: 0.94, blue: 0.80) : Color(red: 15.0/255, green: 42.0/255, blue: 23.0/255), .clear],
                     center: UnitPoint(x: 0, y: 0.30), startRadius: 0, endRadius: 270)
-                RadialGradient(colors: [Color(red: 14.0/255, green: 18.0/255, blue: 48.0/255), .clear],
+                RadialGradient(colors: [colorScheme == .light ? Color(red: 0.83, green: 0.88, blue: 0.99) : Color(red: 14.0/255, green: 18.0/255, blue: 48.0/255), .clear],
                     center: UnitPoint(x: 1, y: 0.75), startRadius: 0, endRadius: 290)
             }
         }
@@ -286,9 +296,9 @@ struct HomeView: View {
                 if showSettingsHint {
                     Text("¡Hazme click!")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(bloomHomeAccent)
+                        .foregroundStyle(BloomHomePalette.accent(colorScheme))
                         .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(Color(red: 0.11, green: 0.11, blue: 0.12), in: Capsule())
+                        .background(colorScheme == .light ? Color.white : Color(red: 0.11, green: 0.11, blue: 0.12), in: Capsule())
                         .fixedSize()
                         .offset(x: 29, y: -18)
                         .allowsHitTesting(false)
@@ -301,7 +311,7 @@ struct HomeView: View {
                     .font(.system(size: 28, weight: .bold)).lineLimit(1).minimumScaleFactor(0.72)
                 Text("EXPLORADOR DE ARCHIVOS")
                     .font(.system(size: 11, weight: .medium)).tracking(1.8)
-                    .foregroundStyle(bloomHomeSecondary)
+                    .foregroundStyle(BloomHomePalette.secondary(colorScheme))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
@@ -334,14 +344,14 @@ struct HomeView: View {
                     motion: .hop, enabled: motionEnabled, delay: 0.4)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Takopi Files").font(.system(size: 16, weight: .semibold))
-                    Text("Tus carpetas y archivos").font(.system(size: 12)).foregroundStyle(bloomHomeSecondary)
+                    Text("Tus carpetas y archivos").font(.system(size: 12)).foregroundStyle(BloomHomePalette.secondary(colorScheme))
                 }
                 Spacer(minLength: 4)
                 chevron
             }
             .padding(.horizontal, 16).frame(minHeight: 64)
             .background(HomeTintedCardSurface())
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Color.primary)
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(NikaidoPressCardStyle())
@@ -358,12 +368,12 @@ struct HomeView: View {
                 BloomVaultLock(enabled: motionEnabled)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Takopi Vault").font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text("Cifrado y privado").font(.system(size: 12)).foregroundStyle(Color(red: 0.71, green: 0.96, blue: 0.64))
+                    Text("Cifrado y privado").font(.system(size: 12)).foregroundStyle(colorScheme == .light ? BloomHomePalette.accent(colorScheme) : Color(red: 0.71, green: 0.96, blue: 0.64))
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(bloomHomeAccent)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BloomHomePalette.accent(colorScheme))
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Color.primary)
             .padding(.horizontal, 16)
             .frame(minHeight: 66)
             .background(BloomVaultSurface(enabled: motionEnabled))
@@ -380,7 +390,7 @@ struct HomeView: View {
                 sectionTitle("ACCESO RÁPIDO")
                 Spacer()
                 Button("SMB") { onOpenExplorer(.smb) }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(bloomHomeAccent)
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(BloomHomePalette.accent(colorScheme))
                     .padding(.leading, 12).frame(minHeight: 44)
                     .accessibilityLabel("Conectar a servidor SMB")
             }
@@ -431,7 +441,7 @@ struct HomeView: View {
                 sectionTitle("POR TIPO")
                 Spacer()
                 Button("Todos los archivos") { onOpenExplorer(.global(.all)) }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(bloomHomeAccent)
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(BloomHomePalette.accent(colorScheme))
                     .frame(minHeight: 44).padding(.leading, 8)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
@@ -444,7 +454,7 @@ struct HomeView: View {
                                 .lineLimit(2).minimumScaleFactor(0.78)
                         }
                         .frame(maxWidth: .infinity).frame(minHeight: 88)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.primary)
                         .background(HomeTintedCardSurface())
                         .contentShape(RoundedRectangle(cornerRadius: 20))
                     }
@@ -454,18 +464,19 @@ struct HomeView: View {
         }
     }
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 13, weight: .semibold)).tracking(1).foregroundStyle(bloomHomeSecondary)
+        Text(title).font(.system(size: 13, weight: .semibold)).tracking(1).foregroundStyle(BloomHomePalette.secondary(colorScheme))
     }
     private func sectionHeading(_ title: String) -> some View {
         HStack { sectionTitle(title); Spacer() }.frame(minHeight: 30)
     }
     private var chevron: some View {
-        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(bloomHomeSecondary)
+        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(BloomHomePalette.secondary(colorScheme))
     }
 }
 
 // MARK: - Tarjeta de almacenamiento (iCloud / local)
 private struct HomeStorageCard: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let subtitle: String
     let symbol: String
@@ -480,12 +491,12 @@ private struct HomeStorageCard: View {
                 HomeAnimatedIcon(symbol: symbol, tint: tint, size: 28, motion: motion, enabled: enabled, delay: delay)
                 Spacer(minLength: 4)
                 Text(title).font(.system(size: 16, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.80)
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(bloomHomeSecondary)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(BloomHomePalette.secondary(colorScheme))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14).frame(minHeight: 104)
             .background(HomeTintedCardSurface())
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Color.primary)
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(NikaidoPressCardStyle())
@@ -494,22 +505,31 @@ private struct HomeStorageCard: View {
 
 // MARK: - Superficies de tarjetas sin bordes de color
 private struct HomeTintedCardSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var surface: Color {
+        if colorScheme == .light {
+            return reduceTransparency ? Color.white : Color.white.opacity(0.82)
+        }
+        return reduceTransparency ? Color(red: 0.12, green: 0.12, blue: 0.13) : Color.white.opacity(0.07)
+    }
+
     var body: some View {
         RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(reduceTransparency ? Color(red: 0.12, green: 0.12, blue: 0.13) : Color.white.opacity(0.07))
+            .fill(surface)
     }
 }
 private struct HomeQuickAccessRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let enabled: Bool
     var body: some View {
         HStack(spacing: 14) {
             HomeAnimatedIcon(symbol: "clock.fill", tint: Color(red: 0.42, green: 0.83, blue: 1), size: 26,
                 motion: .clock, enabled: enabled, delay: 1.0)
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.primary).lineLimit(1)
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(bloomHomeSecondary)
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(BloomHomePalette.secondary(colorScheme))
         }
         .padding(.horizontal, 16).frame(minHeight: 52)
         .background(HomeTintedCardSurface())
@@ -519,12 +539,16 @@ private struct HomeQuickAccessRow: View {
 
 // MARK: - Luz suave, contenida dentro de la tarjeta
 private struct BloomVaultSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
     let enabled: Bool
     @State private var angle = 0.0
     @State private var shine: CGFloat = -1
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        shape.fill(RadialGradient(colors: [Color(red: 0.12, green: 0.42, blue: 0.13), Color(red: 0.027, green: 0.086, blue: 0.04)],
+        let vaultColors: [Color] = colorScheme == .light
+            ? [Color(red: 0.78, green: 0.95, blue: 0.74), Color(red: 0.94, green: 0.99, blue: 0.93)]
+            : [Color(red: 0.12, green: 0.42, blue: 0.13), Color(red: 0.027, green: 0.086, blue: 0.04)]
+        shape.fill(RadialGradient(colors: vaultColors,
             center: UnitPoint(x: 0.12, y: 0.5), startRadius: 0, endRadius: 240))
             .overlay {
                 shape.strokeBorder(AngularGradient(colors: [bloomHomeAccent, Color(red: 0.12, green: 0.84, blue: 0.76), Color(red: 0.55, green: 0.49, blue: 1), bloomHomeAccent], center: .center, angle: .degrees(angle)), lineWidth: 1.5)
@@ -623,6 +647,7 @@ private enum HomeIconMotion {
     }
 }
 private struct HomeAnimatedIcon: View {
+    @Environment(\.colorScheme) private var colorScheme
     let symbol: String
     let tint: Color
     let size: CGFloat
@@ -632,7 +657,7 @@ private struct HomeAnimatedIcon: View {
     @State private var pose = HomePose()
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size, weight: .semibold)).foregroundStyle(tint)
+            .font(.system(size: size, weight: .semibold)).foregroundStyle(colorScheme == .light ? tint.nikaidoDarkened(0.72) : tint)
             .frame(width: size + 2, height: size + 4)
             .rotationEffect(.degrees(pose.rotation))
             .scaleEffect(pose.scale).offset(x: pose.x, y: pose.y)

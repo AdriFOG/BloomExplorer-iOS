@@ -6,6 +6,9 @@ home=(root/'SolidSecViewer/HomeView.swift').read_text()
 filters=(root/'SolidSecViewer/ExplorerGlobalFiles.swift').read_text()
 surface=home.split('private struct HomeTintedCardSurface: View {',1)[1].split('private struct HomeQuickAccessRow',1)[0]
 checks={
+ 'Home follows effective theme': '@Environment(\\.colorScheme)' in home and 'colorScheme == .light ? Color(red: 0.945' in home and 'Color.primary' in home,
+ 'Light cards and vault adapt': 'Color.white.opacity(0.82)' in surface and 'let vaultColors: [Color] = colorScheme == .light' in home and 'RadialGradient(colors: vaultColors' in home,
+ 'No fixed white text in redesigned Home': 'foregroundStyle(Color.white)' not in home.split('struct HomeFolderTourView',1)[0] and 'foregroundStyle(.white)' not in home.split('struct HomeFolderTourView',1)[0],
  'Static black green and blue background': 'Color.black' in home and home.count('RadialGradient(')>=3 and 'TimelineView(.animation' not in home,
  'Neutral 7% cards without colored strokes': 'Color.white.opacity(0.07)' in surface and 'cornerRadius: 20' in surface and 'stroke' not in surface,
  'Readability fallback': 'accessibilityReduceTransparency' in surface,
