@@ -1,9 +1,10 @@
-# BloomExplorer licensing notice
+# BloomExplorer licensing
 
-Copyright © 2026 the respective rights holders of BloomExplorer. All rights reserved for the original project material, except where expressly granted.
+The original BloomExplorer software in this repository is licensed under [PolyForm Noncommercial License 1.0.0](LICENSE), SPDX identifier `PolyForm-Noncommercial-1.0.0`. The scope includes the original iOS application and companion software source and corresponding official builds where this license is expressly specified. The [NOTICE](NOTICE) must accompany redistribution as required by the license.
 
-BloomExplorer's original code, branding and artwork are not offered under an MIT or other permissive open-source license by this notice. Public access to the source or to an official downloadable build does not constitute a new grant to commercially redistribute, sublicense or republish original project material. The project owner is considering separate commercial licensing terms.
+- Noncommercial use, changes and redistribution are allowed subject to the license.
+- The rights holder reserves the right to offer separate commercial licenses. Contact the repository owner for commercial permissions.
+- The BloomExplorer name, logo, and mascot are not included in the software license grant as independent brand assets. No additional trademark rights are granted.
+- Third-party components retain their respective copyrights and terms. See [THIRD_PARTY_NOTES.md](THIRD_PARTY_NOTES.md); this document neither relicenses those components nor restricts those separate rights.
 
-Earlier README text describing the entire project as MIT-licensed has been removed. This notice does not attempt to revoke any rights already validly granted under a prior license.
-
-Third-party libraries and other third-party material remain subject to their respective copyright notices and licenses; this notice does not replace or restrict those rights. See [THIRD_PARTY_NOTES.md](THIRD_PARTY_NOTES.md). Review the applicable third-party terms and obtain any necessary permissions before commercial distribution.
+The earlier project-wide MIT description in the README was incorrect and superseded by this notice for the republished version. This does not purport to revoke any rights already validly granted. The project is source-available, not OSI-approved open source.

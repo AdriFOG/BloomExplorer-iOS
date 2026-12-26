@@ -6,7 +6,7 @@
 
   [![iOS 16+](https://img.shields.io/badge/iOS-16%2B-74F94C)](https://github.com/AdriFOG/BloomExplorer-iOS/releases/latest)
   [![Latest release](https://img.shields.io/github/v/release/AdriFOG/BloomExplorer-iOS)](https://github.com/AdriFOG/BloomExplorer-iOS/releases/latest)
-  [![Original code: rights reserved](https://img.shields.io/badge/original%20code-rights%20reserved-lightgrey)](LICENSING.md)
+  [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
   **[Download for iPhone](https://github.com/AdriFOG/BloomExplorer-iOS/releases/latest)** · **[Official website · Apps](https://adrifog.github.io/Bloombox-iOS-Installer/nuevo.html#apps)** · **[Windows companion](https://github.com/AdriFOG/BloomExplorer-iOS/releases/download/v0.12.23/Takopi-PC-Bridge-0.12.22.exe)**
 </div>
@@ -73,4 +73,4 @@ BloomExplorer es un gestor de archivos avanzado para iPhone: doble panel, iCloud
 
 Built with Swift, SwiftUI and native iOS frameworks. Contributions and bug reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [issue tracker](https://github.com/AdriFOG/BloomExplorer-iOS/issues).
 
-BloomExplorer was previously known as Takopi Explorer / NikaView. Existing Vault formats and the bundle identifier are retained. See [Licensing](LICENSING.md): project-specific code is not offered under MIT; third-party components retain their own licenses.
+BloomExplorer was previously known as Takopi Explorer / NikaView. Existing Vault formats and the bundle identifier are retained. The project's original software is available under [PolyForm Noncommercial 1.0.0](LICENSE). Noncommercial use, modifications and redistribution are permitted under its terms; commercial licenses are separate. Brand assets and third-party components are addressed in [Licensing](LICENSING.md).

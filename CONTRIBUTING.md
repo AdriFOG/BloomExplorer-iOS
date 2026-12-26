@@ -15,4 +15,4 @@ Abre un Issue con: descripción breve, versión de iOS, modelo del dispositivo, 
 
 No subas bóvedas reales, archivos `.sec` privados, llaves, certificados, contraseñas, perfiles de firma ni datos de otras personas. Usa archivos de prueba sintéticos.
 
-**Nota legal:** todavía no hay una licencia de contribución y reutilización definida para el código propio del proyecto. Aclara tus condiciones antes de enviar cambios sustanciales; las dependencias mantienen sus licencias independientes.
+**Nota legal:** el código propio se ofrece bajo PolyForm Noncommercial 1.0.0 (consulta LICENSE). Las condiciones para incorporar contribuciones en versiones comerciales se acuerdan por separado; acláralas antes de enviar cambios sustanciales. Las dependencias mantienen sus licencias independientes.
