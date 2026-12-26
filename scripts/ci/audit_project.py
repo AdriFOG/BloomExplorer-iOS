@@ -45,7 +45,9 @@ private_session = (SRC / "PrivateVaultSession.swift").read_text(encoding="utf-8"
 vault_session = (SRC / "VaultSession.swift").read_text(encoding="utf-8")
 content_view = (SRC / "ContentView.swift").read_text(encoding="utf-8")
 lan_receiver = (SRC / "LANVaultReceiver.swift").read_text(encoding="utf-8")
-update_bat = (ROOT / "ACTUALIZAR_GITHUB.bat").read_text(encoding="utf-8")
+update_bat_path = ROOT / "ACTUALIZAR_GITHUB.bat"
+update_bat = update_bat_path.read_text(encoding="utf-8") if update_bat_path.is_file() else None
+gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
 send_bat = (ROOT / "tools" / "LANTransfer" / "ENVIAR_SEC_A_IPHONE.bat").read_text(encoding="utf-8")
 
 create_start = private_session.find("func create(password:")
@@ -96,7 +98,14 @@ if "TcpClient" in send_bat or "BeginConnect" in send_bat:
     print("Regression: destructive empty TCP preflight returned to Windows BAT")
     raise SystemExit(1)
 
-if "tools\\LANTransfer\\.venv" not in update_bat or '"*.pyc"' not in update_bat:
+# The obsolete local Git push helper is not shipped in the public repository.
+# Enforce the repository exclusions directly, and audit the helper if present.
+ignore_rules = set(gitignore.splitlines())
+if not {".venv/", "**/.venv/", "*.pyc", "*.sec", "*.p12", "*.p8", ".env", ".env.*"}.issubset(ignore_rules):
+    print("Regression: private files or Python local environment not excluded")
+    raise SystemExit(1)
+
+if update_bat is not None and ("tools\\LANTransfer\\.venv" not in update_bat or '"*.pyc"' not in update_bat):
     print("Regression: Git helper no longer excludes PC venv/pyc")
     raise SystemExit(1)
 
