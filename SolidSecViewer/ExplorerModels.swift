@@ -21,6 +21,69 @@ struct ExplorerStorageLocation: Identifiable, Equatable, Sendable {
     }
 }
 
+/// De dónde viene una ubicación autorizada (para mostrarla con su origen).
+enum ExplorerStorageSource: Sendable {
+    case app
+    case iCloud
+    case iPhone
+    case provider
+    case unknown
+
+    var title: String {
+        switch self {
+        case .app: return "BloomExplorer"
+        case .iCloud: return "iCloud Drive"
+        case .iPhone: return "En mi iPhone"
+        case .provider: return "Otro proveedor"
+        case .unknown: return "Carpeta autorizada"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .app: return "tray.full"
+        case .iCloud: return "icloud.fill"
+        case .iPhone: return "applelogo"
+        case .provider: return "externaldrive"
+        case .unknown: return "folder"
+        }
+    }
+}
+
+extension ExplorerStorageLocation {
+    var source: ExplorerStorageSource {
+        if kind == .local { return .app }
+
+        let path = rootURL.standardizedFileURL.path
+
+        if path.contains("/Mobile Documents/") || path.contains("com~apple~CloudDocs") {
+            return .iCloud
+        }
+
+        if path.contains("/File Provider Storage") {
+            return .iPhone
+        }
+
+        if path.contains("/LiveFiles/") || path.contains("/CloudStorage/") {
+            return .provider
+        }
+
+        let ubiquitous = (try? rootURL.resourceValues(
+            forKeys: [.isUbiquitousItemKey]
+        ))?.isUbiquitousItem == true
+
+        return ubiquitous ? .iCloud : .unknown
+    }
+}
+
+/// Referencia guardada que ya no se puede abrir (carpeta movida, eliminada
+/// o permiso revocado). Se muestra al usuario en lugar de desaparecer.
+struct ExplorerUnavailableLocation: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let reason: String
+}
+
 struct ExplorerFileItem: Identifiable, Hashable, Sendable {
     let url: URL
     let name: String
@@ -39,7 +102,28 @@ struct ExplorerFileItem: Identifiable, Hashable, Sendable {
     }
 
     var isArchive: Bool {
-        ["zip", "7z", "rar"].contains(pathExtension)
+        ["zip", "7z", "rar", "ipa", "apk"].contains(pathExtension)
+    }
+
+    var isImage: Bool {
+        !isDirectory && [
+            "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp",
+            "tif", "tiff"
+        ].contains(pathExtension)
+    }
+
+    var isVideo: Bool {
+        !isDirectory && [
+            "mp4", "mov", "m4v", "mkv", "avi", "webm", "3gp"
+        ].contains(pathExtension)
+    }
+
+    var isAppPackage: Bool {
+        !isDirectory && ["ipa", "apk"].contains(pathExtension)
+    }
+
+    var hasMediaThumbnail: Bool {
+        isImage || isVideo
     }
 
     var systemImage: String {
@@ -48,6 +132,8 @@ struct ExplorerFileItem: Identifiable, Hashable, Sendable {
         }
 
         switch pathExtension {
+        case "ipa", "apk":
+            return "app.fill"
         case "zip", "7z", "rar":
             return "archivebox.fill"
         case "jpg", "jpeg", "png", "gif", "webp", "heic", "heif":

@@ -15,10 +15,18 @@ enum PrivateVaultVideoError: Error, LocalizedError {
         case .thumbnailGenerationFailed:
             return "No se pudo generar una miniatura para este video."
         case .sourceInvalidated:
-            return "La sesión de video de Nikaido Vault ya fue cerrada."
+            return "La sesión de video de Takopi Vault ya fue cerrada."
         }
     }
 }
+
+// Both local Vault videos and remote nested .sec videos expose verified ranges.
+protocol PrivateVaultVideoRangeReader: AnyObject, Sendable {
+    var plaintextSize: Int64 { get }
+    func read(offset: Int64, length: Int) throws -> Data
+    func invalidate()
+}
+extension PrivateVaultCrypto.RandomAccessReader: PrivateVaultVideoRangeReader {}
 
 final class PrivateVaultVideoResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     let delegateQueue = DispatchQueue(
@@ -26,8 +34,19 @@ final class PrivateVaultVideoResourceLoader: NSObject, AVAssetResourceLoaderDele
         qos: .userInitiated
     )
 
-    private let reader: PrivateVaultCrypto.RandomAccessReader
+    private let reader: any PrivateVaultVideoRangeReader
     private let plaintextLength: Int64
+    private var remoteFailure: (() -> Void)?
+
+    init(reader: any PrivateVaultVideoRangeReader, filename: String,
+         failure: @escaping () -> Void) {
+        self.reader = reader
+        self.plaintextLength = reader.plaintextSize
+        self.contentType = UTType(filenameExtension: (filename as NSString).pathExtension)?.identifier
+            ?? UTType.movie.identifier
+        self.remoteFailure = failure
+        super.init()
+    }
     private let contentType: String
 
     private let lock = NSLock()
@@ -69,22 +88,35 @@ final class PrivateVaultVideoResourceLoader: NSObject, AVAssetResourceLoaderDele
 
         invalidated = true
         lock.unlock()
-        reader.invalidate()
+        if remoteFailure != nil {
+            // A TLS read can be in flight. Never block the main actor on it.
+            delegateQueue.async { [reader] in reader.invalidate() }
+        } else {
+            reader.invalidate()
+        }
     }
 
     func resourceLoader(
         _ resourceLoader: AVAssetResourceLoader,
         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
     ) -> Bool {
+        process(loadingRequest)
+        return true
+    }
+
+    private func process(_ loadingRequest: AVAssetResourceLoadingRequest) {
+        guard !loadingRequest.isCancelled else { return }
         do {
             try fulfill(loadingRequest)
         } catch {
+            lock.lock()
+            let stopped = invalidated
+            lock.unlock()
             if !loadingRequest.isCancelled {
                 loadingRequest.finishLoading(with: error)
+                if !stopped { remoteFailure?() }
             }
         }
-
-        return true
     }
 
     func resourceLoader(
@@ -119,7 +151,7 @@ final class PrivateVaultVideoResourceLoader: NSObject, AVAssetResourceLoaderDele
 
         var cursor = max(request.requestedOffset, request.currentOffset)
 
-        guard cursor >= 0 else {
+        guard request.requestedOffset >= 0, cursor >= 0 else {
             throw PrivateVaultVideoError.invalidRange
         }
 
@@ -182,10 +214,22 @@ final class PrivateVaultVideoResourceLoader: NSObject, AVAssetResourceLoaderDele
                 length: Int(take64)
             )
 
-            guard !plaintext.isEmpty else { break }
+            guard plaintext.count == Int(take64) else {
+                throw PrivateVaultVideoError.invalidRange
+            }
 
+            lock.lock()
+            let stopped = invalidated
+            lock.unlock()
+            guard !loadingRequest.isCancelled, !stopped else { return }
             request.respond(with: plaintext)
             cursor += Int64(plaintext.count)
+            if remoteFailure != nil, cursor < requestedEnd {
+                // Yield to AVFoundation cancellation and seeks on this queue.
+                // respond(with:) has advanced currentOffset for the next turn.
+                delegateQueue.async { [weak self] in self?.process(loadingRequest) }
+                return
+            }
         }
 
         if !loadingRequest.isCancelled {
@@ -334,7 +378,7 @@ final class PrivateVaultVideoPlayback: Identifiable {
     private let loader: PrivateVaultVideoResourceLoader
     private var invalidated = false
 
-    init(
+    convenience init(
         descriptor: PrivateVaultRandomAccessDescriptor,
         filename: String
     ) throws {
@@ -343,6 +387,10 @@ final class PrivateVaultVideoPlayback: Identifiable {
             filename: filename
         )
 
+        try self.init(loader: loader)
+    }
+
+    init(loader: PrivateVaultVideoResourceLoader) throws {
         guard let url = URL(
             string: "nikaido-vault-stream://local/\(UUID().uuidString)"
         ) else {

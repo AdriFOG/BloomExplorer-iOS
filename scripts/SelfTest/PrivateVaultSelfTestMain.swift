@@ -64,6 +64,87 @@ private final class CancellationProbe: @unchecked Sendable {
     }
 }
 
+// Run the same marker, directory, preview and bounded range code used by iOS.
+private func checkRemoteSec(reader: PrivateVaultCrypto.RandomAccessReader, header: Data,
+                            key: Data, iv: Data, plain: Data) throws {
+    func encoded(_ name: String) throws -> String {
+        SecCollectionCrypto.encodeBase64URL(try SecCollectionCrypto.aesCTR(Data(name.utf8), key: key, iv: iv))
+    }
+    func item(_ name: String, parent: UUID?, folder: Bool, size: Int64 = 0) -> PrivateVaultEntry {
+        PrivateVaultEntry(id: UUID(), parentID: parent, name: name, kind: folder ? .folder : .file,
+                          blobName: folder ? nil : UUID().uuidString + ".ssvb",
+                          originalSize: size, createdAt: Date())
+    }
+    var root = item("Prueba.SEC", parent: nil, folder: true)
+    try require(root.isSecCollectionFolder, "Case insensitive .sec detector")
+    root.name = "Renombrada"
+    root.sourceTransferID = String(repeating: "c", count: 64)
+    let marker = try item(encoded(".key"), parent: root.id, folder: false, size: 36)
+    let sub = try item(encoded("Fotos"), parent: root.id, folder: true)
+    let video = try item(encoded("Vídeo.mp4"), parent: sub.id, folder: false, size: reader.plaintextSize)
+    let folderEntries = [root, marker, sub, video]
+    func open(_ password: String, _ entries: [PrivateVaultEntry]) throws -> RemoteSecCollection {
+        try RemoteSecCollection.open(folder: root, entries: entries, password: password,
+                                     cancelled: { false }, marker: { _ in header })
+    }
+    do {
+        _ = try open("wrong", folderEntries)
+        throw PrivateSelfTestError.failed("Wrong .sec password accepted")
+    } catch RemoteError.secPassword {}
+    for forbidden in ["..", "x/y", "x\\y", "\u{0}", "\u{202E}abc", ".key", "Fotos"] {
+        let extra = try item(encoded(forbidden), parent: root.id, folder: true)
+        do {
+            _ = try open("nested-fixture", folderEntries + [extra])
+            throw PrivateSelfTestError.failed("Unsafe or ambiguous .sec name")
+        } catch RemoteError.secFormat {}
+    }
+    let inner = try item(encoded("otra.sec"), parent: root.id, folder: true)
+    let innerMarker = item(marker.name, parent: inner.id, folder: false, size: 36)
+    let nested = try open("nested-fixture", folderEntries + [inner, innerMarker])
+    let innerRow = nested.children[root.id]?.first(where: { $0.id == inner.id })
+    try require(innerRow?.nestedFolder?.id == inner.id, "Independent collection lacks a second prompt")
+    try require(nested.children[inner.id] == nil, "Parent key traversed an independent collection")
+    let duplicate = item(marker.name, parent: root.id, folder: false, size: 36)
+    do {
+        _ = try open("nested-fixture", folderEntries + [duplicate])
+        throw PrivateSelfTestError.failed("Accepted duplicate .key")
+    } catch RemoteError.secFormat {}
+    var collection = try open("nested-fixture", folderEntries)
+    try require(collection.children[root.id]?.count == 1, "Unexpected visible marker")
+    try require(collection.children[sub.id]?.first?.name == "Vídeo.mp4", "Nested name mismatch")
+    let note = Data("texto".utf8)
+    let raw = header + (try SecCollectionCrypto.aesCTR(note, key: key, iv: iv))
+    try require(try collection.plaintext(raw, limit: 5) == note, "Preview mismatch")
+    do {
+        _ = try collection.plaintext(raw, limit: 4)
+        throw PrivateSelfTestError.failed("Preview exceeds limit")
+    } catch RemoteError.size {}
+    var invalid = raw
+    invalid[0] ^= 1
+    do {
+        _ = try collection.plaintext(invalid, limit: 5)
+        throw PrivateSelfTestError.failed("Wrong .sec header")
+    } catch RemoteError.secFormat {}
+    let stream = try RemoteSecVideoReader(outer: reader, key: collection.key,
+                                          salt: collection.salt, iv: collection.iv)
+    let boundary = PrivateVaultCrypto.chunkSize - SecCollectionCrypto.headerSize
+    for start in [plain.count - 277, boundary - 31, 0, 15, boundary - 1] {
+        let result = try stream.read(offset: Int64(start), length: 277)
+        try require(result == plain.subdata(in: start..<(start + 277)), "Nested seek mismatch")
+    }
+    do {
+        _ = try stream.read(offset: Int64.max, length: 1)
+        throw PrivateSelfTestError.failed("Invalid offset accepted")
+    } catch RemoteError.secFormat {}
+    stream.invalidate()
+    collection.clearKey()
+    try require(collection.key.isEmpty, "Collection key retained")
+    do {
+        _ = try stream.read(offset: 0, length: 1)
+        throw PrivateSelfTestError.failed("Read after lock")
+    } catch RemoteError.connection {}
+}
+
 @main
 struct PrivateVaultSelfTest {
     static func main() {
@@ -192,6 +273,103 @@ struct PrivateVaultSelfTest {
             }
 
             rangeReader.invalidate()
+
+            let ciphertext = try Data(contentsOf: encrypted)
+            var calls = 0
+            let remoteSource: PrivateVaultCrypto.RandomAccessReader.RangeSource = { offset, count in
+                calls += 1
+                let start = Int(offset)
+                return ciphertext.subdata(in: start..<(start + count))
+            }
+            let remoteReader = try PrivateVaultCrypto.RandomAccessReader(
+                remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                expectedPlaintextSize: Int64(large.count), frameSHA256: manifest.frameSHA256)
+            try require(calls == 1, "Remote Vault solo debe leer la cabecera al abrir")
+            for (offset, length) in testRanges.reversed() {
+                let start = Int(offset)
+                try require(try remoteReader.read(offset: offset, length: length)
+                    == large.subdata(in: start..<(start + length)), "Seek remoto incorrecto")
+            }
+            remoteReader.invalidate()
+            try require(try PrivateVaultCrypto.RandomAccessReader.legacyPreview(
+                remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                size: Int64(large.count), digest: largeHash) == large, "Lectura legacy incorrecta")
+            do {
+                _ = try PrivateVaultCrypto.RandomAccessReader.legacyPreview(
+                    remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                    size: Int64(large.count), digest: Data(repeating: 0, count: 32))
+                throw PrivateSelfTestError.failed("Vista previa sin hash legacy válido")
+            } catch PrivateVaultCryptoError.integrityMismatch {}
+
+            let verifiedRemoteHashes = try PrivateVaultCrypto.RandomAccessReader.verifiedRemoteFrameHashes(
+                remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                size: Int64(large.count), digest: largeHash)
+            try require(verifiedRemoteHashes == manifest.frameSHA256, "Remote legacy frame table differs")
+            do {
+                _ = try PrivateVaultCrypto.RandomAccessReader.verifiedRemoteFrameHashes(
+                    remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                    size: Int64(large.count), digest: Data(repeating: 0, count: 32))
+                throw PrivateSelfTestError.failed("Legacy video without valid authenticated digest")
+            } catch PrivateVaultCryptoError.integrityMismatch {}
+            let verifiedReader = try PrivateVaultCrypto.RandomAccessReader(remote: remoteSource,
+                encryptedSize: Int64(ciphertext.count), key: key,
+                expectedPlaintextSize: Int64(large.count), frameSHA256: verifiedRemoteHashes)
+            try require(try verifiedReader.read(offset: 32, length: 497) == large.subdata(in: 32..<529),
+                "Verified legacy remote offset differs")
+            verifiedReader.invalidate()
+
+            // A synthetic Solid Explorer collection inside the authenticated
+            // outer Vault. Neither password ever crosses the remote range source.
+            let secSalt = Data(repeating: 0x27, count: 16)
+            let secIV = Data(repeating: 0x41, count: 16)
+            let secKey = try SecCollectionCrypto.deriveKey(password: "nested-fixture", salt: secSalt)
+            let wrongSecKey = try SecCollectionCrypto.deriveKey(password: "wrong", salt: secSalt)
+            let markerName = SecCollectionCrypto.encodeBase64URL(try SecCollectionCrypto.aesCTR(
+                Data(".key".utf8), key: secKey, iv: secIV))
+            guard let markerBytes = SecCollectionCrypto.decodeBase64URL(markerName) else {
+                throw PrivateSelfTestError.failed("Invalid nested marker encoding")
+            }
+            try require(try SecCollectionCrypto.aesCTR(markerBytes, key: secKey, iv: secIV) == Data(".key".utf8), "Nested password rejected")
+            try require(try SecCollectionCrypto.aesCTR(markerBytes, key: wrongSecKey, iv: secIV) != Data(".key".utf8), "Wrong nested password accepted")
+            let nestedPlain = large
+            let doublePlain = secSalt + secIV + Data(repeating: 0, count: 4)
+                + (try SecCollectionCrypto.aesCTR(nestedPlain, key: secKey, iv: secIV))
+            let nestedSource = root.appendingPathComponent("nested.sec")
+            let nestedOuter = root.appendingPathComponent("nested.ssvb")
+            try doublePlain.write(to: nestedSource)
+            try PrivateVaultCrypto.encryptFile(source: nestedSource, destination: nestedOuter, key: key)
+            let outerBytes = try Data(contentsOf: nestedOuter)
+            let nestedRemote: PrivateVaultCrypto.RandomAccessReader.RangeSource = { off, count in
+                let start = Int(off); return outerBytes.subdata(in: start..<(start + count))
+            }
+            let nestedHashes = try PrivateVaultCrypto.RandomAccessReader.verifiedRemoteFrameHashes(
+                remote: nestedRemote, encryptedSize: Int64(outerBytes.count), key: key,
+                size: Int64(doublePlain.count), digest: Data(SHA256.hash(data: doublePlain)))
+            let nestedReader = try PrivateVaultCrypto.RandomAccessReader(remote: nestedRemote,
+                encryptedSize: Int64(outerBytes.count), key: key,
+                expectedPlaintextSize: Int64(doublePlain.count), frameSHA256: nestedHashes)
+            try checkRemoteSec(reader: nestedReader, header: Data(doublePlain.prefix(36)),
+                               key: secKey, iv: secIV, plain: nestedPlain)
+            let readsBeforeCancel = calls
+            do {
+                _ = try PrivateVaultCrypto.RandomAccessReader.verifiedRemoteFrameHashes(
+                    remote: remoteSource, encryptedSize: Int64(ciphertext.count), key: key,
+                    size: Int64(large.count), digest: largeHash,
+                    cancelled: { calls >= readsBeforeCancel + 2 })
+                throw PrivateSelfTestError.failed("Cancelled legacy scan returned hashes")
+            } catch PrivateVaultCryptoError.operationCancelled {}
+            try require(calls == readsBeforeCancel + 2, "Read beyond cancellation")
+            let changedReader = try PrivateVaultCrypto.RandomAccessReader(remote: { offset, count in
+                var bytes = try nestedRemote(offset, count)
+                if offset != 0 { bytes[bytes.startIndex + 5] ^= 1 }
+                return bytes
+            }, encryptedSize: Int64(outerBytes.count), key: key,
+               expectedPlaintextSize: Int64(doublePlain.count), frameSHA256: nestedHashes)
+            do {
+                _ = try RemoteSecVideoReader(outer: changedReader, key: secKey, salt: secSalt, iv: secIV)
+                throw PrivateSelfTestError.failed("Blob changed after verification")
+            } catch PrivateVaultCryptoError.integrityMismatch {}
+            changedReader.invalidate()
 
             // StreamEncryptor must produce the same readable chunked format
             // even when writes arrive at awkward boundaries.

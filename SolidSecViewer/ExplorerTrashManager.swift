@@ -21,7 +21,7 @@ final class ExplorerTrashManager: ObservableObject {
         let base = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
-        ).first!
+        ).first ?? FileManager.default.temporaryDirectory
         let directory = base.appendingPathComponent("NikaidoExplorer", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         metadataURL = directory.appendingPathComponent("trash-index.json")
@@ -103,6 +103,25 @@ final class ExplorerTrashManager: ObservableObject {
         save()
     }
 
+    /// Espacio que ocupan los elementos de la papelera.
+    func totalBytes() async -> Int64 {
+        let current = entries
+
+        return await Task.detached(priority: .utility) {
+            var total: Int64 = 0
+
+            for entry in current {
+                let root = URL(fileURLWithPath: entry.rootPath, isDirectory: true)
+                let source = root.appendingPathComponent(entry.trashRelativePath)
+                total += ExplorerStorageUsage.size(
+                    of: source.deletingLastPathComponent()
+                )
+            }
+
+            return total
+        }.value
+    }
+
     func empty() async {
         let current = entries
         await Task.detached(priority: .utility) {
@@ -143,7 +162,7 @@ struct ExplorerTrashView: View {
                             .font(.largeTitle)
                             .foregroundStyle(.secondary)
                         Text("Papelera vacía").font(.headline)
-                        Text("Los archivos eliminados por Nikaido Explorer aparecerán aquí.")
+                        Text("Los archivos eliminados por Takopi Explorer aparecerán aquí.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
