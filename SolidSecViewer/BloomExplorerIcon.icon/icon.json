@@ -47,21 +47,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.16
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Llave inglesa",
           "image-name": "09_Llave.svg",
@@ -83,21 +69,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.15
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Casco de ingeniero",
           "image-name": "08_Casco.svg",
@@ -129,7 +101,7 @@
       },
       "translucency": {
         "enabled": true,
-        "value": 0.13
+        "value": 0.16
       }
     },
     {
@@ -191,21 +163,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.25
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Carita",
           "image-name": "05_Carita.svg",
@@ -227,21 +185,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.18
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Cuerpo",
           "image-name": "04_Cuerpo.svg",
@@ -263,21 +207,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.18
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Oreja izquierda",
           "image-name": "03_Oreja_izquierda.svg",
@@ -335,21 +265,7 @@
               }
             }
           ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.09
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.22
-      }
-    },
-    {
-      "layers": [
+        },
         {
           "name": "Carpeta trasera",
           "image-name": "01_Carpeta_trasera.svg",
@@ -381,7 +297,7 @@
       },
       "translucency": {
         "enabled": true,
-        "value": 0.16
+        "value": 0.22
       }
     }
   ],

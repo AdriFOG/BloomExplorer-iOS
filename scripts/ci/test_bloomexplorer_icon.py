@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[2]
 icon = root / "SolidSecViewer/BloomExplorerIcon.icon"
 doc = json.loads((icon / "icon.json").read_text())
 groups = doc["groups"]
+assert 1 <= len(groups) <= 4, "Icon Composer supports at most four groups"
 layers = [layer for group in groups for layer in group["layers"]]
 assert len(layers) == 10
 assert len({layer["image-name"] for layer in layers}) == 10
@@ -21,8 +22,7 @@ for layer in layers:
     assert svg.attrib["width"] == svg.attrib["height"] == "1024"
     assert "url(#background)" not in ElementTree.tostring(svg, encoding="unicode")
     assert any(x.get("appearance") == "tinted" for x in layer["fill-specializations"])
-assert layers[0]["image-name"] == "10_Mano.svg"
-assert layers[-1]["image-name"] == "01_Carpeta_trasera.svg"
+assert [layer["image-name"] for layer in layers] == ["10_Mano.svg","09_Llave.svg","08_Casco.svg","07_Ojitos.svg","06_Oreja_derecha.svg","05_Carita.svg","04_Cuerpo.svg","03_Oreja_izquierda.svg","02_Carpeta_frontal.svg","01_Carpeta_trasera.svg"]
 assert not next(x for x in layers if x["name"] == "Ojitos")["glass"]
 assert all(x["glass"] for x in layers if x["name"] != "Ojitos")
 pbx = (root / "SolidSecViewer.xcodeproj/project.pbxproj").read_text()
