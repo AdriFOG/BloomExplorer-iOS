@@ -415,17 +415,15 @@ struct ExplorerDragHandle: View {
             .highPriorityGesture(dragGesture)
             .accessibilityLabel("Arrastrar archivo")
             .accessibilityHint("Desliza el asa directamente hacia otra carpeta o panel")
-            .onChange(of: gestureActive) { active in
-                guard !active else { return }
+            .task(id: gestureActive) {
+                guard !gestureActive else { return }
                 rejected = false
                 let attempt = generation
-                // Also cancel interrupted gestures (e.g. opening a system menu).
-                // Defer so a normal onEnded can finish first.
-                DispatchQueue.main.async {
-                    guard began, generation == attempt else { return }
-                    began = false
-                    callbacks.ended(.zero, false)
-                }
+                // Defer cancellation until a normal onEnded has had a chance to finish.
+                await Task.yield()
+                guard began, generation == attempt, !Task.isCancelled else { return }
+                began = false
+                callbacks.ended(.zero, false)
             }
             .onDisappear {
                 if began {
