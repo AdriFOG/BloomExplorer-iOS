@@ -246,7 +246,7 @@ final class PrivateVaultVideoThumbnailOperation: @unchecked Sendable {
     private let lock = NSLock()
     private var invalidated = false
 
-    init(
+    convenience init(
         descriptor: PrivateVaultRandomAccessDescriptor,
         filename: String
     ) throws {
@@ -255,6 +255,10 @@ final class PrivateVaultVideoThumbnailOperation: @unchecked Sendable {
             filename: filename
         )
 
+        try self.init(loader: loader)
+    }
+
+    init(loader: PrivateVaultVideoResourceLoader) throws {
         guard let url = URL(
             string: "nikaido-vault-thumb://local/\(UUID().uuidString)"
         ) else {
@@ -283,11 +287,11 @@ final class PrivateVaultVideoThumbnailOperation: @unchecked Sendable {
         invalidate()
     }
 
-    func generateJPEG() async throws -> Data {
+    func generateJPEG(seconds: Double = 1.0) async throws -> Data {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 generator.generateCGImageAsynchronously(
-                    for: CMTime(seconds: 1.0, preferredTimescale: 600)
+                    for: CMTime(seconds: seconds, preferredTimescale: 600)
                 ) { [weak self] image, _, error in
                     guard let self else {
                         continuation.resume(

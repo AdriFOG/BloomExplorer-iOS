@@ -13,3 +13,5 @@
 - Keeps the existing bundle identifier and Vault format. Standalone iPhone launch must be confirmed on device.
 
 - Adds native Icon Composer layers for Liquid Glass, dark and tinted modes, retaining the original mascot artwork.
+
+- Remote Vault: playback audio session, verified in-memory video posters, and hide files smaller than 100 KB (including decoded .sec size; folders preserved).

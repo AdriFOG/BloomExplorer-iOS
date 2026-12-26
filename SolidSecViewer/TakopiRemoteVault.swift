@@ -210,22 +210,48 @@ private enum RemotePreview {
     case text(String)
 }
 
+// Listing previews never write plaintext to disk. Budget the *encrypted* network
+// reads too, so scrolling a folder cannot download entire legacy videos.
+private final class RemotePosterBudget: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining = 24 * 1024 * 1024
+    private var stopped = false
+    private let deadline = ProcessInfo.processInfo.systemUptime + 12
+
+    var cancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stopped || ProcessInfo.processInfo.systemUptime >= deadline
+    }
+
+    func consume(_ bytes: Int) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard !stopped, ProcessInfo.processInfo.systemUptime < deadline,
+              bytes > 0, bytes <= remaining else { throw RemoteError.size }
+        remaining -= bytes
+    }
+
+    func cancel() {
+        lock.lock(); stopped = true; lock.unlock()
+    }
+}
+
 private struct RemoteContents {
     let catalog: RemoteCatalog
     var key: Data
     let entries: [PrivateVaultEntry]
 
-    private func source(_ entry: PrivateVaultEntry) throws -> (PrivateVaultCrypto.RandomAccessReader.RangeSource, Int64) {
+    private func source(_ entry: PrivateVaultEntry, posterBudget: RemotePosterBudget? = nil) throws -> (PrivateVaultCrypto.RandomAccessReader.RangeSource, Int64) {
         guard entry.kind == .file, let name = entry.blobName,
               let file = catalog.files["blobs/" + name] else { throw RemoteError.damaged }
         let read: PrivateVaultCrypto.RandomAccessReader.RangeSource = { [wire = catalog.wire] in
-            try wire.read(file.id, $0, $1)
+            try posterBudget?.consume($1)
+            return try wire.read(file.id, $0, $1)
         }
         return (read, file.record.size)
     }
 
-    func reader(_ entry: PrivateVaultEntry, verifyLegacy: Bool = false) throws -> PrivateVaultCrypto.RandomAccessReader {
-        let (read, encryptedSize) = try source(entry)
+    func reader(_ entry: PrivateVaultEntry, verifyLegacy: Bool = false, posterBudget: RemotePosterBudget? = nil) throws -> PrivateVaultCrypto.RandomAccessReader {
+        let (read, encryptedSize) = try source(entry, posterBudget: posterBudget)
         let hashes: [Data]
         if let existing = entry.blobChunkSHA256 { hashes = existing }
         else if verifyLegacy, let digest = entry.contentSHA256 {
@@ -233,7 +259,7 @@ private struct RemoteContents {
             // preview. Keep only its frame hashes; never modify the backup/index.
             hashes = try PrivateVaultCrypto.RandomAccessReader.verifiedRemoteFrameHashes(
                 remote: read, encryptedSize: encryptedSize, key: key,
-                size: entry.originalSize, digest: digest, cancelled: { catalog.wire.expired })
+                size: entry.originalSize, digest: digest, cancelled: { catalog.wire.expired || posterBudget?.cancelled == true })
         } else { throw RemoteError.legacy }
         return try PrivateVaultCrypto.RandomAccessReader(remote: read,
             encryptedSize: encryptedSize, key: key,
@@ -251,6 +277,15 @@ private struct RemoteContents {
         let (read, encryptedSize) = try source(entry)
         return try PrivateVaultCrypto.RandomAccessReader.legacyPreview(remote: read,
             encryptedSize: encryptedSize, key: key, size: entry.originalSize, digest: digest)
+    }
+
+    // Older videos need full digest verification before range previews. Do not
+    // silently scan a large legacy video just because its row becomes visible.
+    func posterReader(_ entry: PrivateVaultEntry, budget: RemotePosterBudget) throws -> PrivateVaultCrypto.RandomAccessReader {
+        guard !budget.cancelled, entry.blobChunkSHA256 != nil || entry.originalSize <= 12 * 1024 * 1024 else {
+            throw RemoteError.size
+        }
+        return try reader(entry, verifyLegacy: true, posterBudget: budget)
     }
 
     func preview(_ entry: PrivateVaultEntry) throws -> RemotePreview {
@@ -297,6 +332,12 @@ private extension RemoteSecEntry {
 }
 
 private extension RemoteSecCollection {
+    func posterReader(_ item: RemoteSecEntry, contents: RemoteContents, budget: RemotePosterBudget) throws -> RemoteSecVideoReader {
+        let outer = try contents.posterReader(item.source, budget: budget)
+        do { return try RemoteSecVideoReader(outer: outer, key: key, salt: salt, iv: iv) }
+        catch { outer.invalidate(); throw error }
+    }
+
     func preview(_ item: RemoteSecEntry, contents: RemoteContents) throws -> RemotePreview {
         let entry = item.source, format = item.format
         let headerSize = Int64(SecCollectionCrypto.headerSize)
@@ -317,6 +358,16 @@ private extension RemoteSecCollection {
 
 extension RemoteSecVideoReader: PrivateVaultVideoRangeReader {}
 
+// A 100 KB threshold refers to visible plaintext bytes, never disk deletion.
+private enum RemoteListingPolicy {
+    static let minimumBytes: Int64 = 100_000
+    static func visible(_ entry: PrivateVaultEntry, sec: Bool = false) -> Bool {
+        if entry.kind == .folder { return true }
+        let header = sec ? Int64(SecCollectionCrypto.headerSize) : 0
+        return entry.originalSize >= header + minimumBytes
+    }
+}
+
 @MainActor
 private final class RemoteBrowser: ObservableObject {
     @Published var busy: String?
@@ -332,18 +383,136 @@ private final class RemoteBrowser: ObservableObject {
     @Published var secPath: [RemoteSecEntry] = []
     private var wire: RemoteWire?
     private var selection = UUID()
+    @Published private(set) var posters: [UUID: CGImage] = [:]
+    private struct PosterRequest {
+        let id: UUID
+        let name: String
+        let reader: (RemotePosterBudget) throws -> any PrivateVaultVideoRangeReader
+    }
+    private var posterQueue: [PosterRequest] = []
+    private var posterAttempted = Set<UUID>()
+    private var posterOrder: [UUID] = []
+    private var posterBudget: RemotePosterBudget?
+    private var posterWorker: Task<CGImage?, Never>?
+    private var posterGeneration = UUID()
+    private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+
+    // The user explicitly opened a video. Playback category enables its audio
+    // even when the silent switch is enabled, without changing volume or routing.
+    private func beginAudio() {
+        guard previousAudio == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        previousAudio = (session.category, session.mode, session.categoryOptions)
+        do {
+            try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try session.setActive(true)
+        } catch {
+            endAudio()
+            notice = "No se pudo activar el audio. Comprueba la salida de sonido."
+        }
+    }
+
+    private func endAudio() {
+        guard let previous = previousAudio else { return }
+        previousAudio = nil
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
+    }
+
+    func requestPoster(_ entry: PrivateVaultEntry) {
+        guard let contents, RemoteListingPolicy.visible(entry), entry.isVideo,
+              entry.parentID == path.last?.id, secPending == nil else { return }
+        enqueue(PosterRequest(id: entry.id, name: entry.name,
+            reader: { try contents.posterReader(entry, budget: $0) }))
+    }
+
+    func requestSecPoster(_ item: RemoteSecEntry) {
+        guard let contents, let collection = secCollection, RemoteListingPolicy.visible(item.source, sec: true),
+              item.format.video, item.source.parentID == (secPath.last?.id ?? collection.folder.id) else { return }
+        enqueue(PosterRequest(id: item.id, name: item.name,
+            reader: { try collection.posterReader(item, contents: contents, budget: $0) }))
+    }
+
+    private func enqueue(_ request: PosterRequest) {
+        guard busy == nil, preview == nil, posters[request.id] == nil,
+              !posterAttempted.contains(request.id), posterQueue.count < 32 else { return }
+        posterAttempted.insert(request.id)
+        posterQueue.append(request)
+        nextPoster()
+    }
+
+    func dropQueuedPoster(_ id: UUID) {
+        if posterQueue.contains(where: { $0.id == id }) {
+            posterQueue.removeAll { $0.id == id }
+            posterAttempted.remove(id)
+        }
+    }
+
+    private func nextPoster() {
+        guard posterWorker == nil, !posterQueue.isEmpty, busy == nil, preview == nil,
+              wire?.expired == false else { return }
+        let request = posterQueue.removeFirst(), generation = posterGeneration
+        let budget = RemotePosterBudget()
+        posterBudget = budget
+        let worker = Task.detached(priority: .utility) { () -> CGImage? in
+            do {
+                guard !budget.cancelled else { return nil }
+                let reader = try request.reader(budget)
+                let loader = PrivateVaultVideoResourceLoader(reader: reader, filename: request.name, failure: {})
+                let operation = try PrivateVaultVideoThumbnailOperation(loader: loader)
+                defer { operation.invalidate() }
+                let jpeg = try await operation.generateJPEG(seconds: 0.25)
+                guard !budget.cancelled, !Task.isCancelled,
+                      let source = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return nil }
+                return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+            } catch { return nil }
+        }
+        posterWorker = worker
+        Task { [weak self] in
+            let image = await worker.value
+            guard let self, self.posterGeneration == generation else { return }
+            self.posterWorker = nil
+            self.posterBudget = nil
+            if let image {
+                if self.posterOrder.count >= 24 {
+                    let oldest = self.posterOrder.removeFirst()
+                    self.posters.removeValue(forKey: oldest)
+                    self.posterAttempted.remove(oldest)
+                }
+                self.posters[request.id] = image
+                self.posterOrder.append(request.id)
+            }
+            self.nextPoster()
+        }
+    }
+
+    private func stopPosters() {
+        posterGeneration = UUID()
+        posterBudget?.cancel()
+        posterWorker?.cancel()
+        posterBudget = nil
+        posterWorker = nil
+        posterQueue.removeAll()
+        posterAttempted.removeAll()
+        posterOrder.removeAll()
+        posters.removeAll()
+    }
 
     deinit { wire?.close() }
 
     func closePreview() {
         selection = UUID()
+        stopPosters()
         playback?.invalidate()
         playback = nil
+        endAudio()
         preview = nil
         title = nil
     }
 
     func closeSec() {
+        stopPosters()
         secCollection?.clearKey()
         secCollection = nil
         secPending = nil
@@ -351,6 +520,7 @@ private final class RemoteBrowser: ObservableObject {
     }
 
     func back() {
+        stopPosters()
         if preview != nil { closePreview() }
         else if !secPath.isEmpty { _ = secPath.popLast() }
         else if secPending != nil || secCollection != nil { closeSec() }
@@ -439,7 +609,8 @@ private final class RemoteBrowser: ObservableObject {
 
     func select(_ entry: PrivateVaultEntry) {
         guard let contents, busy == nil, preview == nil, secPending == nil,
-              entry.parentID == path.last?.id else { return }
+              entry.parentID == path.last?.id, RemoteListingPolicy.visible(entry) else { return }
+        stopPosters()
         notice = nil
         if entry.isSecCollectionFolder { closeSec(); secPending = entry; return }
         if entry.kind == .folder { path.append(entry); return }
@@ -448,7 +619,8 @@ private final class RemoteBrowser: ObservableObject {
 
     func selectSec(_ item: RemoteSecEntry) {
         guard let contents, let collection = secCollection, busy == nil, preview == nil,
-              item.source.parentID == (secPath.last?.id ?? collection.folder.id) else { return }
+              item.source.parentID == (secPath.last?.id ?? collection.folder.id), RemoteListingPolicy.visible(item.source, sec: true) else { return }
+        stopPosters()
         notice = nil
         if let nested = item.nestedFolder {
             // Do not keep a stack of unlocked collections or parent keys.
@@ -478,6 +650,7 @@ private final class RemoteBrowser: ObservableObject {
                     playback.player.allowsExternalPlayback = false
                     playback.player.currentItem?.preferredForwardBufferDuration = 4
                     self.playback = playback
+                    self.beginAudio()
                     playback.play()
                 } catch {
                     loader.invalidate()
@@ -609,7 +782,7 @@ struct TakopiRemoteVaultView: View {
     }
 
     private func listing(_ entries: [PrivateVaultEntry]) -> some View {
-        let children = entries.filter { $0.parentID == browser.path.last?.id }.sorted {
+        let children = entries.filter { $0.parentID == browser.path.last?.id && RemoteListingPolicy.visible($0) }.sorted {
             if $0.kind != $1.kind { return $0.kind == .folder }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
@@ -618,9 +791,9 @@ struct TakopiRemoteVaultView: View {
             ForEach(children) { entry in
                 Button { browser.select(entry) } label: {
                     HStack {
-                        Image(systemName: entry.isSecCollectionFolder ? "lock.fill" : entry.kind == .folder ? "folder.fill" :
+                        posterIcon(id: entry.id, video: entry.isVideo, folder: entry.kind == .folder,
+                            symbol: entry.isSecCollectionFolder ? "lock.fill" : entry.kind == .folder ? "folder.fill" :
                             entry.isVideo ? "play.rectangle" : entry.isImage ? "photo" : "doc")
-                            .foregroundStyle(entry.kind == .folder ? Color.orange : accent)
                         Text(verbatim: entry.name).lineLimit(2).foregroundStyle(.primary)
                         Spacer()
                         if entry.kind == .folder { Image(systemName: "chevron.right") }
@@ -630,6 +803,8 @@ struct TakopiRemoteVaultView: View {
                         }
                     }
                 }
+                .onAppear { browser.requestPoster(entry) }
+                .onDisappear { browser.dropQueuedPoster(entry.id) }
             }
         }
     }
@@ -651,26 +826,48 @@ struct TakopiRemoteVaultView: View {
     }
 
     private func secListing(_ collection: RemoteSecCollection) -> some View {
-        let entries = collection.children[browser.secPath.last?.id ?? collection.folder.id] ?? []
+        let entries = (collection.children[browser.secPath.last?.id ?? collection.folder.id] ?? []).filter { RemoteListingPolicy.visible($0.source, sec: true) }
         return Section {
             if entries.isEmpty { Text("Carpeta vacía").foregroundStyle(.secondary) }
             ForEach(entries) { item in
                 Button { browser.selectSec(item) } label: {
                     HStack {
-                        Image(systemName: item.nestedFolder != nil ? "lock.fill" : item.source.kind == .folder ? "folder.fill" :
+                        posterIcon(id: item.id, video: item.format.video, folder: item.source.kind == .folder,
+                            symbol: item.nestedFolder != nil ? "lock.fill" : item.source.kind == .folder ? "folder.fill" :
                             item.format.video ? "play.rectangle" : item.format.image ? "photo" : "doc")
-                            .foregroundStyle(item.source.kind == .folder ? Color.orange : accent)
                         Text(verbatim: item.name).lineLimit(2).foregroundStyle(.primary)
                         Spacer()
                         if item.source.kind == .folder { Image(systemName: "chevron.right") }
                         else { Text(ByteCountFormatter.string(fromByteCount: max(0, item.source.originalSize - Int64(SecCollectionCrypto.headerSize)), countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
+                .onAppear { browser.requestSecPoster(item) }
+                .onDisappear { browser.dropQueuedPoster(item.id) }
             }
         } header: {
             Text("Colección .sec · solo lectura")
         } footer: {
             Text("Los videos antiguos se verifican completos antes de permitir la reproducción por rangos. Puede tardar en archivos grandes.")
+        }
+    }
+
+    @ViewBuilder
+    private func posterIcon(id: UUID, video: Bool, folder: Bool, symbol: String) -> some View {
+        if video && !folder {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12))
+                if let image = browser.posters[id] {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "play.rectangle").foregroundStyle(accent)
+                }
+            }
+            .frame(width: 56, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .accessibilityHidden(true)
+        } else {
+            Image(systemName: symbol).foregroundStyle(folder ? Color.orange : accent)
+                .accessibilityHidden(true)
         }
     }
 
