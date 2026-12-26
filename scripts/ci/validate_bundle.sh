@@ -85,6 +85,18 @@ fi
 log "Dependency paths:"
 cat "$OUT/dependency-paths.txt" | tee -a "$OUT/validation.log"
 
+# Validate the standalone dyld search path, not just the embedded file.
+# LiveContainer can load a guest's frameworks using its own loader, but iOS
+# launching the app directly must resolve @rpath against its app bundle.
+awk '$1 == "cmd" { is_rpath = ($2 == "LC_RPATH") } is_rpath && $1 == "path" { print $2; is_rpath = 0 }' \
+  "$OUT/macho-load-commands.txt" > "$OUT/rpaths.txt"
+if grep -Eq '^@rpath/[^/]+\.framework/' "$OUT/dependency-paths.txt"; then
+  grep -Fxq '@executable_path/Frameworks' "$OUT/rpaths.txt" || \
+    fail "Standalone launch would not resolve embedded frameworks: missing @executable_path/Frameworks LC_RPATH"
+fi
+log "Standalone rpaths:"
+cat "$OUT/rpaths.txt" | tee -a "$OUT/validation.log"
+
 # A linked @rpath framework is useless to LiveContainer unless it is physically
 # embedded in SolidSecViewer.app/Frameworks. Validate all such dependencies, not
 # only AMSMB2, so this class of instant-launch crash cannot pass CI again.

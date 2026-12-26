@@ -17,7 +17,7 @@ checks={
     "category view keeps tap navigation": "onOpenExplorer(.global(category.filter))" in home,
     "existing card press animations": "NikaidoPressCardStyle()" in home,
     "settings and all-folders retained": "onOpenExplorer(.settings)" in home and "HomeAllFoldersView" in home,
- "version":project.count("MARKETING_VERSION = 0.12.23;")==2 and project.count("CURRENT_PROJECT_VERSION = 61;")==2
+ "version":project.count("MARKETING_VERSION = 0.12.23;")==2 and project.count("CURRENT_PROJECT_VERSION = 62;")==2
 }
 for name,ok in checks.items():print(("[OK] " if ok else "[FAIL] ")+name)
 assert all(checks.values()),"Two-tone cards regression"
