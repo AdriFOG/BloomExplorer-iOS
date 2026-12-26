@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="175 162 888 888">
+<defs>
+<linearGradient id="wrenchSteel" x1="0" y1=".1" x2="1" y2=".8"><stop stop-color="#f9fdff"/><stop offset=".27" stop-color="#d6e0eb"/><stop offset=".54" stop-color="#9baec4"/><stop offset=".8" stop-color="#c7d4e3"/><stop offset="1" stop-color="#6e819a"/></linearGradient>
+<linearGradient id="wrenchInset" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#64768f"/><stop offset=".48" stop-color="#bccbdd"/><stop offset="1" stop-color="#e6eef7"/></linearGradient>
+<linearGradient id="gripGreen" x1=".1" y1="0" x2=".8" y2="1"><stop stop-color="#c6f645"/><stop offset="1" stop-color="#60a92b"/></linearGradient>
+</defs>
+<g transform="translate(862 720) rotate(25)">
+<path d="M-54 -206 C-90 -180 -106 -139 -95 -99 Q-85 -58 -36 -36 L-32 174 Q-32 195 -12 204 Q0 210 13 204 Q33 196 33 174 L37 -36 Q87 -57 96 -99 C107 -140 90 -181 55 -206 Q48 -211 47 -202 L47 -150 L0 -121 L-47 -150 L-47 -202 Q-47 -211 -54 -206Z" fill="url(#wrenchSteel)" stroke="#8293ab" stroke-width="3" stroke-linejoin="round"/>
+<path d="M-60 -175 Q-87 -135 -76 -101 Q-67 -68 -34 -52" fill="none" stroke="#fff" stroke-opacity=".78" stroke-width="9" stroke-linecap="round"/>
+<rect x="-13" y="-5" width="26" height="171" rx="13" fill="url(#wrenchInset)" opacity=".8"/>
+<path d="M-17 181 Q0 194 17 181" fill="none" stroke="#f2f8ff" stroke-width="5" stroke-linecap="round" opacity=".65"/>
+</g>
+</svg>

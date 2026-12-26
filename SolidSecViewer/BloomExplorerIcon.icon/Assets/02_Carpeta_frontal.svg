@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="175 162 888 888">
+<defs>
+  <linearGradient id="folderBack" x1=".15" y1="0" x2=".85" y2="1">
+    <stop stop-color="#b2f0ff"/><stop offset=".5" stop-color="#52c9f8"/><stop offset="1" stop-color="#118cda"/>
+  </linearGradient>
+  <linearGradient id="folderFront" x1=".12" y1="0" x2=".86" y2="1">
+    <stop stop-color="#8aeaff"/><stop offset=".48" stop-color="#39c7f2"/><stop offset="1" stop-color="#0a9ce7"/>
+  </linearGradient>
+  <linearGradient id="folderShine" x1="0" y1="0" x2=".7" y2=".8">
+    <stop stop-color="#e5fbff" stop-opacity=".8"/><stop offset="1" stop-color="#e5fbff" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<g transform="rotate(-5 575 625)">
+  <path d="M253 489 Q253 446 301 446 H842 Q897 446 897 502 V815 Q897 881 831 881 H322 Q253 881 253 815Z" fill="url(#folderFront)"/>
+  <path d="M265 498 Q265 456 307 456 H837 Q879 456 886 488" stroke="#dbfbff" opacity=".68" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <path d="M270 519 Q272 462 325 462 H615 Q385 479 272 560Z" fill="url(#folderShine)"/>
+</g>
+</svg>

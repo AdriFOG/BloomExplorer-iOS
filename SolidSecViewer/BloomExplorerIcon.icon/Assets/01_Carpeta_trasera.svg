@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="175 162 888 888">
+<defs>
+  <linearGradient id="folderBack" x1=".15" y1="0" x2=".85" y2="1">
+    <stop stop-color="#b2f0ff"/><stop offset=".5" stop-color="#52c9f8"/><stop offset="1" stop-color="#118cda"/>
+  </linearGradient>
+  <linearGradient id="folderFront" x1=".12" y1="0" x2=".86" y2="1">
+    <stop stop-color="#8aeaff"/><stop offset=".48" stop-color="#39c7f2"/><stop offset="1" stop-color="#0a9ce7"/>
+  </linearGradient>
+  <linearGradient id="folderShine" x1="0" y1="0" x2=".7" y2=".8">
+    <stop stop-color="#e5fbff" stop-opacity=".8"/><stop offset="1" stop-color="#e5fbff" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<g transform="rotate(-5 575 625)">
+  <path d="M277 432 Q277 379 330 379 H393 Q419 379 435 407 L446 425 Q458 442 486 442 H819 Q875 442 875 498 V808 Q875 867 816 867 H336 Q277 867 277 808Z" fill="url(#folderBack)"/>
+  <path d="M285 431 Q285 388 331 388 H390 Q413 388 428 409" fill="none" stroke="#d0f6ff" stroke-width="7" stroke-linecap="round" opacity=".85"/>
+</g>
+</svg>

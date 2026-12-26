@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="175 162 888 888">
+<defs>
+<linearGradient id="helmetShell" x1=".12" y1="0" x2=".75" y2="1"><stop stop-color="#fff18b"/><stop offset=".42" stop-color="#ffdc36"/><stop offset="1" stop-color="#e69a0c"/></linearGradient>
+<linearGradient id="helmetRidge" x1="0" y1=".1" x2="1" y2=".9"><stop stop-color="#fffbc9"/><stop offset=".5" stop-color="#ffe85d"/><stop offset="1" stop-color="#efb41a"/></linearGradient>
+<linearGradient id="helmetBrim" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#fff074"/><stop offset=".55" stop-color="#ffca22"/><stop offset="1" stop-color="#da8a09"/></linearGradient>
+</defs>
+<g transform="rotate(-8 610 455)">
+<path d="M462 458 C454 363 511 292 601 283 C678 275 748 318 772 385 L789 451 Q726 481 620 480 Q524 481 462 458Z" fill="url(#helmetShell)"/>
+<path d="M581 287 Q597 283 617 283 Q675 309 680 455 L626 462 Q628 335 581 287Z" fill="#ffbe20" opacity=".68"/>
+<path d="M570 288 Q587 280 606 282 Q650 324 654 460 L615 463 Q615 341 570 288Z" fill="url(#helmetRidge)"/>
+<path d="M485 403 Q501 338 550 316" fill="none" stroke="#fff9ba" stroke-width="13" stroke-linecap="round" opacity=".8"/>
+<path d="M454 454 Q516 474 620 473 Q721 470 784 447 Q803 443 820 455 Q837 468 822 482 Q763 513 620 519 Q508 522 443 499 Q422 491 431 477 Q437 465 454 454Z" fill="url(#helmetBrim)"/>
+<path d="M442 479 Q509 500 620 499 Q749 495 817 467" fill="none" stroke="#fff6a1" stroke-width="8" stroke-linecap="round" opacity=".82"/>
+</g>
+</svg>

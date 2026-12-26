@@ -11,3 +11,5 @@
 - Includes the redesigned BloomExplorer Home, layered mascot and motion/accessibility controls.
 - Restores the embedded framework runpath for standalone iOS startup; CI checks the actual Mach-O LC_RPATH as well as framework presence.
 - Keeps the existing bundle identifier and Vault format. Standalone iPhone launch must be confirmed on device.
+
+- Adds native Icon Composer layers for Liquid Glass, dark and tinted modes, retaining the original mascot artwork.
