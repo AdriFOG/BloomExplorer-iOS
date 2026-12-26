@@ -52,6 +52,13 @@ private enum ExplorerNewItemKind: String, Identifiable {
     }
 }
 
+private struct ExplorerPendingDrop {
+    let request: ExplorerDropRequest
+    let sourceLocationID: UUID
+    let destinationLocationID: UUID
+    let directory: URL
+}
+
 private enum ExplorerPendingAction {
     case rename(ExplorerFileItem, pane: Int)
     case delete([ExplorerFileItem], pane: Int)
@@ -81,7 +88,7 @@ struct ExplorerView: View {
     @State private var showStorageLocations = false
     @State private var showSettings = false
     @State private var showToolbox = false
-    @State private var pendingDrop: ExplorerDropRequest?
+    @State private var pendingDrop: ExplorerPendingDrop?
     @State private var showOperations = false
     @State private var showTrash = false
     @State private var showSMB = false
@@ -254,11 +261,14 @@ struct ExplorerView: View {
             isPresented: Binding(
                 get: { pendingDrop != nil },
                 set: { if !$0 { pendingDrop = nil } }
-            )
-        ) {
-            Button("Mover") { executeDrop(moving: true) }
-            Button("Copiar") { executeDrop(moving: false) }
+            ),
+            presenting: pendingDrop
+        ) { drop in
+            Button("Mover") { executeDrop(drop, moving: true) }
+            Button("Copiar") { executeDrop(drop, moving: false) }
             Button("Cancelar", role: .cancel) { pendingDrop = nil }
+        } message: { drop in
+            Text("\(drop.request.items.count) elemento(s) → \(drop.directory.lastPathComponent)")
         }
         .sheet(isPresented: $showToolbox) {
             NikaidoToolboxView(
@@ -562,6 +572,10 @@ struct ExplorerView: View {
         }
         .onReceive(operationQueue.failures) { globalError = $0 }
         .onReceive(trash.failures) { globalError = $0 }
+        .onDisappear {
+            dragState.cancel()
+            pendingDrop = nil
+        }
         .onAppear {
             trash.locations = locations
             locations.refreshPersistentReferences()
@@ -1667,38 +1681,25 @@ struct ExplorerView: View {
         Task {
             do {
                 let payload = try await ExplorerDragPayload.load(from: providers)
+                guard payload.sourcePane == 0 || payload.sourcePane == 1,
+                      destinationPane == 0 || destinationPane == 1 else { return }
                 let sourcePane = pane(at: payload.sourcePane)
                 let urlSet = Set(payload.urls)
                 let dragged = sourcePane.items.filter {
                     urlSet.contains($0.url.absoluteString)
                 }
 
-                guard !dragged.isEmpty else {
+                guard !dragged.isEmpty, dragged.count == urlSet.count else {
                     globalError = "Los archivos arrastrados ya no están en el panel de origen."
                     return
                 }
 
-                if let folder {
-                    moveItems(
-                        dragged,
-                        fromPane: payload.sourcePane,
-                        intoFolder: folder.url,
-                        destinationPane: destinationPane
-                    )
-                } else {
-                    guard
-                        payload.sourcePane != destinationPane,
-                        let destination = pane(at: destinationPane).currentURL
-                    else {
-                        return
-                    }
-
-                    moveItems(
-                        dragged,
-                        fromPane: payload.sourcePane,
-                        intoFolder: destination,
-                        destinationPane: destinationPane
-                    )
+                if let folder, folder.isDirectory {
+                    performDrop(ExplorerDropRequest(items: dragged, sourcePane: payload.sourcePane,
+                        target: .folder(folder, pane: destinationPane)))
+                } else if destinationPane != payload.sourcePane {
+                    performDrop(ExplorerDropRequest(items: dragged, sourcePane: payload.sourcePane,
+                        target: .pane(destinationPane)))
                 }
             } catch {
                 globalError = ExplorerErrorText.message(for: error)
@@ -1721,7 +1722,31 @@ struct ExplorerView: View {
                 destinationFolderID: vaultSplitFolderID
             )
         default:
-            pendingDrop = request
+            guard request.sourcePane == 0 || request.sourcePane == 1,
+                  let source = pane(at: request.sourcePane).location,
+                  !request.items.isEmpty else { return }
+            let destination: ExplorerStorageLocation
+            let directory: URL
+            switch request.target {
+            case .folder(let folder, let index):
+                guard folder.isDirectory, index == 0 || index == 1,
+                      let location = pane(at: index).location else { return }
+                destination = location
+                directory = folder.url
+            case .pane(let index):
+                guard index != request.sourcePane, splitOpen, !vaultPaneOpen,
+                      let location = pane(at: index).location,
+                      let url = pane(at: index).currentURL else { return }
+                destination = location
+                directory = url
+            case .location(let location):
+                destination = location
+                directory = location.rootURL
+            case .vaultFolder:
+                return
+            }
+            pendingDrop = ExplorerPendingDrop(request: request, sourceLocationID: source.id,
+                destinationLocationID: destination.id, directory: directory)
         }
     }
 
@@ -1753,42 +1778,16 @@ struct ExplorerView: View {
         return true
     }
 
-    private func executeDrop(moving: Bool) {
-        guard let request = pendingDrop else { return }
+    private func executeDrop(_ drop: ExplorerPendingDrop, moving: Bool) {
         pendingDrop = nil
-        switch request.target {
-        case .vaultFolder(let folderID):
-            guard vaultPaneOpen, splitOpen, request.sourcePane == 0 else { return }
-            requestSendToVault(request.items, paneIndex: 0, destinationFolderID: folderID)
-        case .folder(let folder, let paneIndex):
-            moveItems(
-                request.items,
-                fromPane: request.sourcePane,
-                intoFolder: folder.url,
-                destinationPane: paneIndex, moving: moving
-            )
-        case .pane(let paneIndex):
-            guard
-                paneIndex != request.sourcePane,
-                let destination = pane(at: paneIndex).currentURL
-            else {
-                return
-            }
-
-            moveItems(
-                request.items,
-                fromPane: request.sourcePane,
-                intoFolder: destination,
-                destinationPane: paneIndex, moving: moving
-            )
-        case .location(let location):
-            moveItems(
-                request.items,
-                fromPane: request.sourcePane,
-                intoFolder: location.rootURL,
-                destinationRoot: location.rootURL, moving: moving
-            )
+        let request = drop.request
+        guard pane(at: request.sourcePane).location?.id == drop.sourceLocationID,
+              let destination = locations.locations.first(where: { $0.id == drop.destinationLocationID }) else {
+            globalError = "La ubicación del arrastre cambió. Vuelve a intentarlo."
+            return
         }
+        moveItems(request.items, fromPane: request.sourcePane, intoFolder: drop.directory,
+                  destinationRoot: destination.rootURL, moving: moving)
     }
 
     /// Mueve elementos a una carpeta concreta (de cualquiera de los paneles).
@@ -1828,20 +1827,20 @@ struct ExplorerView: View {
             return
         }
 
-        let destinationPath = destinationDirectory.standardizedFileURL.path
+        let destinationPath = ExplorerFileEngine.literalPathComponents(destinationDirectory)
 
         // No tiene sentido mover algo adonde ya está, ni una carpeta dentro de
         // sí misma o de sus subcarpetas.
         let movable = items.filter { item in
-            let itemPath = item.url.standardizedFileURL.path
-            let parentPath = item.url.deletingLastPathComponent().standardizedFileURL.path
+            let itemPath = ExplorerFileEngine.literalPathComponents(item.url)
+            let parentPath = ExplorerFileEngine.literalPathComponents(item.url.deletingLastPathComponent())
 
             if parentPath == destinationPath {
                 return false
             }
 
             if item.isDirectory,
-               destinationPath == itemPath || destinationPath.hasPrefix(itemPath + "/")
+               destinationPath.starts(with: itemPath)
             {
                 return false
             }
@@ -1849,7 +1848,7 @@ struct ExplorerView: View {
             return true
         }
 
-        guard !movable.isEmpty else {
+        guard !movable.isEmpty, movable.count == items.count else {
             globalError = "Ese elemento ya está en esa carpeta, o no se puede mover dentro de sí mismo."
             return
         }
@@ -2035,6 +2034,16 @@ struct ExplorerPaneView: View {
                 .allowsHitTesting(false)
         )
         .explorerPaneProbe(dragState, pane: paneIndex)
+        .overlay(alignment: .bottom) {
+            if dragState.highlightedPane == paneIndex {
+                Label("Soltar en \(pane.title)", systemImage: "arrow.down.to.line")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 10)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(nikaidoAccent)
@@ -2116,7 +2125,7 @@ struct ExplorerPaneView: View {
                                 Label("Retirar acceso", systemImage: "folder.badge.minus")
                             }
                         }
-                        .explorerExternalProbe(dragState, location: location)
+                        .explorerExternalProbe(dragState, location: location, pane: paneIndex)
                     }
                 }
             }
@@ -2194,7 +2203,6 @@ struct ExplorerPaneView: View {
             onDropProviders(providers)
         }
         .listStyle(.plain)
-        .scrollDisabled(dragState.isDragging)
         .refreshable {
             await pane.refresh()
         }
@@ -2235,7 +2243,7 @@ struct ExplorerPaneView: View {
                                 Label("Retirar acceso", systemImage: "folder.badge.minus")
                             }
                         }
-                        .explorerExternalProbe(dragState, location: location)
+                        .explorerExternalProbe(dragState, location: location, pane: paneIndex)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -2297,7 +2305,6 @@ struct ExplorerPaneView: View {
         .onDrop(of: [UTType.plainText.identifier], isTargeted: $isDropTargeted) { providers in
             onDropProviders(providers)
         }
-        .scrollDisabled(dragState.isDragging)
         .refreshable {
             await pane.refresh()
         }
@@ -2334,7 +2341,7 @@ struct ExplorerPaneView: View {
     }
 
     private func isExternalDropTarget(_ location: ExplorerStorageLocation) -> Bool {
-        dragState.highlightedFolderKey == ExplorerDragState.externalKey(location.id)
+        dragState.highlightedFolderKey == ExplorerDragState.externalKey(pane: paneIndex, id: location.id)
     }
 
     private func dragItems(for item: ExplorerFileItem) -> [ExplorerFileItem] {
@@ -2348,13 +2355,14 @@ struct ExplorerPaneView: View {
     private func dragCallbacks(for item: ExplorerFileItem) -> ExplorerDragCallbacks {
         ExplorerDragCallbacks(
             began: { point in
-                onActivate()
-                NikaidoTheme.haptic(.medium)
-                dragState.begin(
+                guard dragState.begin(
                     items: dragItems(for: item),
                     sourcePane: paneIndex,
                     at: point
-                )
+                ) else { return false }
+                onActivate()
+                NikaidoTheme.haptic(.medium)
+                return true
             },
             moved: { point in
                 dragState.move(to: point)

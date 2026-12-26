@@ -14,7 +14,7 @@ checks = {
     "not saturated solid gradient": "LinearGradient(" not in card,
     "no oversized glow": "HomeVaultGlow" not in home and "HomeVaultMelt" not in card,
     "no trailing bubbles": "HomeVaultBubbles" not in card and "HomeVaultSparkles" not in card,
-    "legible dark theme": ".foregroundStyle(Color.white)" in card and "bloomHomeAccent" in card,
+    "legible adaptive theme": ".foregroundStyle(Color.primary)" in card and "BloomHomePalette.accent(colorScheme)" in card,
     "Vault controls fixed to bottom": ".safeAreaInset(edge: .bottom, spacing: 0)" in browser and "browserActions" in browser,
     "Vault title and selection remain at top": "browserHeader" in browser and "vaultSelectionToolbar" in browser,
     "old top glass absent": "browserActions" not in vault.split("private var browserHeader: some View {", 1)[1].split("private var vaultSelectionToolbar:", 1)[0],

@@ -16,6 +16,9 @@ struct ContentView: View {
 
     @State private var mode: AppMode = .home
     @State private var launchRequest: ExplorerLaunchRequest?
+    @StateObject private var homeGlobalIndex = ExplorerGlobalIndex()
+    @State private var homeGlobalFilter: ExplorerGlobalFilter?
+    @State private var pendingGlobalReveal: ExplorerGlobalFileResult?
     @State private var showFolderPicker = false
     @State private var showZipPicker = false
     @State private var password = ""
@@ -45,6 +48,14 @@ struct ContentView: View {
         }
     }
 
+    private func revealHomeGlobalResult() {
+        guard let result = pendingGlobalReveal else { return }
+        pendingGlobalReveal = nil
+        guard case .home = mode, locations.locations.contains(where: { $0.id == result.locationID }) else { return }
+        launchRequest = ExplorerLaunchRequest(kind: .folder(result.locationID, result.folderURL))
+        navigate(.explorer)
+    }
+
     private var visibleItems: [VaultItem] {
         vault.items.filter { item in
             (showHidden || !item.name.hasPrefix(".")) &&
@@ -60,12 +71,18 @@ struct ContentView: View {
                     HomeView(
                         locations: locations,
                         onOpenExplorer: { kind in
-                            launchRequest = ExplorerLaunchRequest(kind: kind)
-                            navigate(.explorer)
+                            if case .global(let filter) = kind {
+                                locations.refreshPersistentReferences()
+                                homeGlobalFilter = filter
+                            } else {
+                                launchRequest = ExplorerLaunchRequest(kind: kind)
+                                navigate(.explorer)
+                            }
                         },
                         onOpenVault: {
                             navigate(.privateVault)
-                        }
+                        },
+                        categorySheetPresented: homeGlobalFilter != nil
                     )
                     .transition(.opacity.combined(with: .scale(scale: 0.985)))
 
@@ -101,6 +118,16 @@ struct ContentView: View {
                     secReaderScreen
                         .transition(.opacity)
                 }
+            }
+        }
+        .sheet(item: $homeGlobalFilter, onDismiss: revealHomeGlobalResult) { filter in
+            ExplorerGlobalFilesView(
+                index: homeGlobalIndex,
+                locations: locations.locations,
+                initialFilter: filter
+            ) { result in
+                pendingGlobalReveal = result
+                homeGlobalFilter = nil
             }
         }
         .sheet(isPresented: $showFolderPicker) {

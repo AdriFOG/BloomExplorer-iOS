@@ -22,7 +22,7 @@ struct ExplorerDropRequest {
 }
 
 struct ExplorerDragCallbacks {
-    let began: (CGPoint) -> Void
+    let began: (CGPoint) -> Bool
     let moved: (CGPoint) -> Void
     let ended: (CGPoint, Bool) -> Void
 }
@@ -53,6 +53,7 @@ final class ExplorerDragState: ObservableObject {
     private struct ExternalProbe {
         weak var view: UIView?
         let location: ExplorerStorageLocation
+        let pane: Int
     }
 
     private struct VaultFolderProbe {
@@ -81,17 +82,18 @@ final class ExplorerDragState: ObservableObject {
         }
     }
 
-    static func externalKey(_ id: UUID) -> String {
-        "ext|\(id.uuidString)"
+    static func externalKey(pane: Int, id: UUID) -> String {
+        "ext|\(pane)|\(id.uuidString)"
     }
 
     func registerExternal(
         key: String,
         location: ExplorerStorageLocation,
+        pane: Int,
         view: UIView?
     ) {
         if let view {
-            externalProbes[key] = ExternalProbe(view: view, location: location)
+            externalProbes[key] = ExternalProbe(view: view, location: location, pane: pane)
         } else {
             externalProbes.removeValue(forKey: key)
         }
@@ -122,12 +124,14 @@ final class ExplorerDragState: ObservableObject {
 
     // MARK: Ciclo del arrastre
 
-    func begin(items: [ExplorerFileItem], sourcePane: Int, at point: CGPoint) {
+    func begin(items: [ExplorerFileItem], sourcePane: Int, at point: CGPoint) -> Bool {
+        guard !isDragging, !items.isEmpty else { return false }
         self.items = items
         self.sourcePane = sourcePane
         pointer.location = point
         isDragging = true
         updateHighlight(at: point)
+        return true
     }
 
     func move(to point: CGPoint) {
@@ -182,7 +186,9 @@ final class ExplorerDragState: ObservableObject {
         case .vaultFolder(let folderID)?:
             folderKey = Self.vaultFolderKey(folderID)
         case .location(let location)?:
-            folderKey = Self.externalKey(location.id)
+            folderKey = externalProbes.first(where: { _, entry in
+                entry.location.id == location.id && contains(point, view: entry.view, pane: entry.pane)
+            })?.key
         case nil:
             break
         }
@@ -196,57 +202,66 @@ final class ExplorerDragState: ObservableObject {
 
         if highlightedPane != pane {
             highlightedPane = pane
+            if pane != nil { NikaidoTheme.haptic(.light) }
         }
     }
 
-    /// Carpeta bajo el dedo (si la hay) o, si no, el panel bajo el dedo.
+    /// Ignore cached/partially hidden cells beyond their scroll viewport.
+    private func contains(_ point: CGPoint, view: UIView?, pane: Int) -> Bool {
+        guard let view, let window = view.window,
+              let panel = paneProbes[pane]?.view, panel.window === window else { return false }
+        var visible = view.convert(view.bounds, to: nil)
+            .intersection(panel.convert(panel.bounds, to: nil))
+        var ancestor = view.superview
+        while let parent = ancestor {
+            if parent.isHidden || parent.alpha <= 0.01 { return false }
+            if parent.clipsToBounds || parent is UIScrollView {
+                visible = visible.intersection(parent.convert(parent.bounds, to: nil))
+            }
+            ancestor = parent.superview
+        }
+        return !visible.isEmpty && visible.contains(point)
+    }
+
+    /// A visible folder wins over its pane; an invalid folder never falls through.
+    private func validDestination(_ url: URL) -> Bool {
+        let destination = ExplorerFileEngine.literalPathComponents(url)
+        return items.allSatisfy { item in
+            let source = ExplorerFileEngine.literalPathComponents(item.url)
+            let parent = ExplorerFileEngine.literalPathComponents(item.url.deletingLastPathComponent())
+            if parent == destination { return false }
+            if item.isDirectory && destination.starts(with: source) { return false }
+            return true
+        }
+    }
+
     private func target(at point: CGPoint) -> ExplorerDropTarget? {
-        let draggedIDs = Set(items.map(\.id))
-
         for entry in externalProbes.values {
-            guard let view = entry.view, view.window != nil else { continue }
-
-            if view.convert(view.bounds, to: nil).contains(point) {
-                return .location(entry.location)
+            if contains(point, view: entry.view, pane: entry.pane) {
+                return validDestination(entry.location.rootURL) ? .location(entry.location) : nil
             }
         }
 
         if sourcePane == 0 {
             for entry in vaultFolderProbes.values {
-                guard let view = entry.view, view.window != nil else { continue }
-                if view.convert(view.bounds, to: nil).contains(point) {
+                if contains(point, view: entry.view, pane: 1) {
                     return .vaultFolder(entry.folderID)
                 }
             }
         }
 
         for entry in folderProbes.values {
-            guard
-                let item = entry.item,
-                let view = entry.view,
-                view.window != nil
-            else {
-                continue
-            }
-
-            // Una carpeta no se puede soltar sobre sí misma.
-            if entry.pane == sourcePane && draggedIDs.contains(item.id) {
-                continue
-            }
-
-            if view.convert(view.bounds, to: nil).contains(point) {
-                return .folder(item, pane: entry.pane)
+            guard let item = entry.item else { continue }
+            if contains(point, view: entry.view, pane: entry.pane) {
+                return validDestination(item.url) ? .folder(item, pane: entry.pane) : nil
             }
         }
 
-        for (index, entry) in paneProbes {
-            guard let view = entry.view, view.window != nil else { continue }
-
-            if view.convert(view.bounds, to: nil).contains(point) {
+        for (index, entry) in paneProbes where index != sourcePane {
+            if contains(point, view: entry.view, pane: index) {
                 return .pane(index)
             }
         }
-
         return nil
     }
 }
@@ -334,15 +349,17 @@ extension View {
     /// Marca una carpeta añadida (iCloud / iPhone) como destino de un arrastre.
     func explorerExternalProbe(
         _ state: ExplorerDragState,
-        location: ExplorerStorageLocation
+        location: ExplorerStorageLocation,
+        pane: Int
     ) -> some View {
         background(
             ExplorerFrameProbe(
-                key: ExplorerDragState.externalKey(location.id)
+                key: ExplorerDragState.externalKey(pane: pane, id: location.id)
             ) { key, view in
                 state.registerExternal(
                     key: key,
                     location: location,
+                    pane: pane,
                     view: view
                 )
             }
@@ -385,45 +402,58 @@ struct ExplorerDragHandle: View {
     let callbacks: ExplorerDragCallbacks
 
     @State private var began = false
+    @State private var rejected = false
+    @State private var generation = 0
+    @GestureState private var gestureActive = false
 
     var body: some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .gesture(dragGesture)
-            .accessibilityLabel("Mover archivo")
-            .accessibilityHint("Mantén presionado y arrastra hasta la carpeta o la bóveda")
+            .highPriorityGesture(dragGesture)
+            .accessibilityLabel("Arrastrar archivo")
+            .accessibilityHint("Desliza el asa directamente hacia otra carpeta o panel")
+            .onChange(of: gestureActive) { active in
+                guard !active else { return }
+                rejected = false
+                let attempt = generation
+                // Also cancel interrupted gestures (e.g. opening a system menu).
+                // Defer so a normal onEnded can finish first.
+                DispatchQueue.main.async {
+                    guard began, generation == attempt else { return }
+                    began = false
+                    callbacks.ended(.zero, false)
+                }
+            }
+            .onDisappear {
+                if began {
+                    began = false
+                    callbacks.ended(.zero, false)
+                }
+            }
     }
 
     private var dragGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.18)
-            .sequenced(
-                before: DragGesture(
-                    minimumDistance: 0,
-                    coordinateSpace: .global
-                )
-            )
+        // A dedicated handle needs no long press. The short distance threshold
+        // keeps normal taps on the row separate from file movement.
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating($gestureActive) { _, active, _ in active = true }
             .onChanged { value in
-                guard case .second(true, let drag?) = value else { return }
-
+                guard !rejected else { return }
                 if !began {
-                    began = true
-                    callbacks.began(drag.location)
+                    generation += 1
+                    began = callbacks.began(value.location)
+                    rejected = !began
                 }
-
-                callbacks.moved(drag.location)
+                if began { callbacks.moved(value.location) }
             }
             .onEnded { value in
-                let wasDragging = began
+                rejected = false
+                guard began else { return }
                 began = false
-
-                if case .second(true, let drag?) = value {
-                    callbacks.ended(drag.location, true)
-                } else if wasDragging {
-                    callbacks.ended(.zero, false)
-                }
+                callbacks.ended(value.location, true)
             }
     }
 }
@@ -443,8 +473,9 @@ struct ExplorerDragGhostLayer: View {
 
                 chip(first)
                     .position(
-                        x: pointer.location.x - origin.x,
-                        y: pointer.location.y - origin.y - 48
+                        x: min(max(pointer.location.x - origin.x, min(120, proxy.size.width / 2)),
+                               max(proxy.size.width - 120, proxy.size.width / 2)),
+                        y: max(24, pointer.location.y - origin.y - 48)
                     )
             }
         }
@@ -649,6 +680,7 @@ struct ExplorerDragEdgeScroll: UIViewRepresentable {
         weak var host: UIView?
         weak var state: ExplorerDragState?
         private var displayLink: CADisplayLink?
+        private weak var cachedScroll: UIScrollView?
 
         func setActive(_ active: Bool) {
             if active, displayLink == nil {
@@ -659,6 +691,7 @@ struct ExplorerDragEdgeScroll: UIViewRepresentable {
             } else if !active {
                 displayLink?.invalidate()
                 displayLink = nil
+                cachedScroll = nil
             }
         }
 
@@ -671,10 +704,10 @@ struct ExplorerDragEdgeScroll: UIViewRepresentable {
 
             // Compare in the same window coordinates as DragGesture(.global).
             let finger = state.pointer.location
-            let panelRect = host.convert(host.bounds, to: window)
+            let panelRect = host.convert(host.bounds, to: nil)
             guard panelRect.contains(finger) else { return }
 
-            let edge: CGFloat = 65
+            let edge: CGFloat = min(65, panelRect.height * 0.25)
             let distanceTop = finger.y - panelRect.minY
             let distanceBottom = panelRect.maxY - finger.y
             let step: CGFloat
@@ -686,8 +719,16 @@ struct ExplorerDragEdgeScroll: UIViewRepresentable {
                 return
             }
 
-            guard let scroll = nearestScrollView(to: host, panelRect: panelRect,
-                                                in: window) else { return }
+            let scroll: UIScrollView
+            if let cached = cachedScroll, cached.window === window,
+               cached.convert(cached.bounds, to: nil).intersects(panelRect) {
+                scroll = cached
+            } else {
+                guard let found = nearestScrollView(to: host, panelRect: panelRect,
+                                                    in: window) else { return }
+                cachedScroll = found
+                scroll = found
+            }
             let insets = scroll.adjustedContentInset
             let minimum = -insets.top
             let maximum = max(minimum, scroll.contentSize.height
@@ -706,7 +747,7 @@ struct ExplorerDragEdgeScroll: UIViewRepresentable {
             var parent: UIView? = host.superview
             while let view = parent {
                 let matches = scrollViews(in: view).filter { scroll in
-                    let frame = scroll.convert(scroll.bounds, to: window)
+                    let frame = scroll.convert(scroll.bounds, to: nil)
                     return frame.intersects(panelRect)
                         && frame.width >= panelRect.width * 0.75
                         && frame.height >= panelRect.height * 0.65

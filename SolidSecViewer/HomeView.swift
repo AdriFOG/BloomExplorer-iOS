@@ -193,6 +193,7 @@ struct HomeView: View {
     @ObservedObject var locations: SecurityScopedFolderStore
     let onOpenExplorer: (ExplorerLaunchRequest.Kind) -> Void
     let onOpenVault: () -> Void
+    var categorySheetPresented = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -210,7 +211,7 @@ struct HomeView: View {
     private var motionEnabled: Bool {
         homeVisible && !reduceMotion && scenePhase == .active && !lowPower &&
         thermalState != .serious && thermalState != .critical &&
-        tourSource == nil && !showAllFolders
+        tourSource == nil && !showAllFolders && !categorySheetPresented
     }
 
     var body: some View {

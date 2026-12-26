@@ -234,6 +234,7 @@ final class ExplorerGlobalIndex: ObservableObject {
     @Published private(set) var truncated = false
 
     private var task: Task<Void, Never>?
+    private var scanGeneration = UUID()
     private var completedSignature: String?
     private var completedAt: Date?
 
@@ -254,6 +255,8 @@ final class ExplorerGlobalIndex: ObservableObject {
         }
 
         task?.cancel()
+        let generation = UUID()
+        scanGeneration = generation
         results = []
         failedFolders = 0
         truncated = false
@@ -270,7 +273,7 @@ final class ExplorerGlobalIndex: ObservableObject {
         }
 
         task = Task { [weak self] in
-            let outcome = await Task.detached(priority: .utility) { () -> ExplorerGlobalScanner.Summary in
+            let worker = Task.detached(priority: .utility) { () -> ExplorerGlobalScanner.Summary in
                 var seen = Set<String>()
                 var total = 0
                 var summary = ExplorerGlobalScanner.Summary()
@@ -285,21 +288,28 @@ final class ExplorerGlobalIndex: ObservableObject {
                         summary: &summary
                     ) { batch in
                         Task { @MainActor in
+                            guard self?.scanGeneration == generation else { return }
                             self?.append(batch)
                         }
                     }
                 }
 
                 return summary
-            }.value
+            }
+            let outcome = await withTaskCancellationHandler(operation: {
+                await worker.value
+            }, onCancel: {
+                worker.cancel()
+            })
 
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self?.scanGeneration == generation else { return }
 
             self?.finish(outcome, signature: signature)
         }
     }
 
     func cancel() {
+        scanGeneration = UUID()
         task?.cancel()
         task = nil
         isScanning = false
@@ -339,6 +349,7 @@ struct ExplorerGlobalFilesView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.nikaidoAccent) private var nikaidoAccent
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var filter: ExplorerGlobalFilter
     @State private var search = ""
@@ -372,7 +383,7 @@ struct ExplorerGlobalFilesView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -399,11 +410,19 @@ struct ExplorerGlobalFilesView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                 }
+                .background {
+                    if reduceTransparency {
+                        Color(uiColor: .systemBackground)
+                    } else {
+                        Rectangle().fill(.thinMaterial)
+                    }
+                }
 
                 content
             }
             .navigationTitle(filter == .all ? "Todos los archivos" : filter.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .searchable(text: $search, prompt: "Buscar por nombre")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -429,6 +448,7 @@ struct ExplorerGlobalFilesView: View {
                 index.cancel()
             }
         }
+        .modifier(ExplorerCategoryPresentation(reduceTransparency: reduceTransparency))
         .sheet(item: $previewTarget) { target in
             ExplorerPreviewSheet(url: target.url)
         }
@@ -476,13 +496,16 @@ struct ExplorerGlobalFilesView: View {
             List {
                 ForEach(shown) { result in
                     row(result)
+                        .listRowBackground(Color.clear)
                 }
 
                 Section {
                     footerNotes
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -609,6 +632,25 @@ struct ExplorerGlobalFilesView: View {
             editorTarget = ExplorerEditorTarget(url: result.url, root: root)
         } else {
             previewTarget = ExplorerGlobalPreviewTarget(url: result.url)
+        }
+    }
+}
+
+
+/// Native modal glass over the real presenting view; opaque accessibility fallback.
+private struct ExplorerCategoryPresentation: ViewModifier {
+    let reduceTransparency: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            if reduceTransparency {
+                content.presentationBackground(Color(uiColor: .systemBackground))
+            } else {
+                content.presentationBackground(.thinMaterial)
+            }
+        } else {
+            content.background(Color(uiColor: .systemBackground))
         }
     }
 }
