@@ -6,7 +6,7 @@ icon="SolidSecViewer/Assets.xcassets/AppIcon.appiconset/TakopiIcon.png"
 mkdir -p build/icon
 test -s "$src"
 sips -s format jpeg -z 1024 1024 "$src" --out build/icon/bloomexplorer-opaque.jpg >/dev/null
-sips -s format png build/icon/takopi-opaque.jpg --out "$icon" >/dev/null
+sips -s format png build/icon/bloomexplorer-opaque.jpg --out "$icon" >/dev/null
 python3 - <<'PY'
 import struct
 from pathlib import Path
